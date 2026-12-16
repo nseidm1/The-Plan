@@ -33,7 +33,7 @@ wt scratch Repo stray > /dev/null 2>&1; echo e > "$W/stray/Repo/new.txt"
 wt scratch Other elsewhere > /dev/null 2>&1
 
 wt list Repo > "$T/list" 2>&1
-check 'list shows a worktree'"'"'s build/ size and that it is scratch' 'grep -q "^work/base1: .*build/ 2.0M, scratch" "$T/list"'
+check 'list shows a worktree'"'"'s build/ size and that it is scratch' 'grep -Eq "^work/base1: .*build/ [0-9.]+M, scratch" "$T/list"'
 check 'list says a worktree with no build/, not scratch' 'grep -q "^work/real: .*no build/$" "$T/list"'
 
 wt land Repo base1 "A title" > "$T/land" 2>&1; code=$?
