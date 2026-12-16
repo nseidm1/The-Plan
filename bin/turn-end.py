@@ -446,7 +446,7 @@ def leftover_problems():
     for wd in sorted(glob.glob(f'{PUB}/.worktrees/*/*/')):
         wd = wd.rstrip('/'); name = os.path.basename(os.path.dirname(wd))
         if name in owned or not os.path.exists(os.path.join(wd, '.git')): continue
-        ahead = sh(f'git -C "{wd}" rev-list --count HEAD --not $(git -C "{wd}" for-each-ref --format=%(refname) refs/heads/main refs/heads/master) 2>/dev/null').strip() or '0'
+        ahead = sh(f'git -C "{wd}" rev-list --count HEAD --not $(git -C "{wd}" for-each-ref "--format=%(refname)" refs/heads/main refs/heads/master) 2>/dev/null').strip() or '0'
         dirty = sh(f'git -C "{wd}" status --porcelain').strip()
         out.append(f"worktree {name}/{os.path.basename(wd)} is owned by no step not yet ended: {ahead} commit(s) of its own, "
                    f"{'uncommitted changes' if dirty else 'no uncommitted changes'}: own it (plans.py owns <plan> <id> worktree:{name}), land it "

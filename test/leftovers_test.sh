@@ -41,9 +41,10 @@ kill $LP; wait $LP 2>/dev/null
 mkdir -p "$tmp/root/.worktrees"
 git -C "$R" worktree add -q -b work/free "$tmp/root/.worktrees/free/Demo"
 git -C "$R" worktree add -q -b work/mine "$tmp/root/.worktrees/mine/Demo"
+echo y > "$tmp/root/.worktrees/free/Demo/c.txt"; git -C "$tmp/root/.worktrees/free/Demo" add c.txt; git -C "$tmp/root/.worktrees/free/Demo" commit -qm 'one of its own'
 echo x > "$tmp/root/.worktrees/free/Demo/b.txt"
 P add demo S3 'third' > /dev/null; P owns demo S3 worktree:mine > /dev/null
 out="$(python3 "$T/bin/turn-end.py" --stale 2>&1)"
-if printf '%s' "$out" | grep -q 'worktree free/Demo is owned by no step.*uncommitted changes'; then ok 'an unowned worktree is listed, with its state'; else bad "unowned worktree not listed: $out"; fi
+if printf '%s' "$out" | grep -q 'worktree free/Demo is owned by no step.*: 1 commit(s) of its own, uncommitted changes'; then ok 'an unowned worktree is listed, with its state'; else bad "unowned worktree not listed: $out"; fi
 if printf '%s' "$out" | grep -q 'worktree mine/Demo'; then bad 'an owned worktree was listed'; else ok 'an owned worktree is not listed'; fi
 echo "$n checks, $fail failed"; [ "$fail" = 0 ]
