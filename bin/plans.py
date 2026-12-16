@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
-"""plans.py - EVERY PLAN'S PROGRESS, KEPT WHERE THE TRAINING BOARD'S PLANS TAB READS IT.
+"""plans.py - EVERY PLAN'S PROGRESS, ONE JSON LEDGER PER PLAN.
 
-ONE JSON PER PLAN (2026-12-11): .workbench/plans/<name>.json holds the whole plan, its words, steps, Status log and Next;
-PLAN-<name>.md is generated from it (see "ONE JSON PER PLAN" below). Before that, a plan's words stayed in its .md and only
-its progress was kept in the ledger, because
-the plans write their steps in different ways (numbered items, tracks, stages) and no parser reads all of them reliably. The
-consultant keeps the ledger in step with the work at the same moments as the app's task list: a step goes running when work
-on it starts and done when it lands (with its commit), and the plan's next step is rewritten. Every write also rewrites
-.workbench/plans.json, the one file the board reads (tool/trainboard: GET /api/state?part=plans). That file also carries each
-plan file's title, Confirmed line, newest Status entry and Next line, read from the markdown at export time.
+ONE JSON PER PLAN: <plans folder>/plans/<name>.json holds the whole plan, its words, steps, Status log and Next;
+PLAN-<name>.md is generated from it (see "ONE JSON PER PLAN" below). The agent keeps the ledger in step with the work: a step
+goes running when work on it starts and done when it lands (with its commit), and the plan's next step is rewritten. Every
+write also rewrites <plans folder>/plans.json, one file a dashboard can read: every plan with its steps, and each plan's title,
+Confirmed line, newest Status entry and Next line. The plans folder is PLANS_DIR, else .workbench in the folder this tool's
+repository sits in. What one project adds (its machines, a guard, its own commands and watches) is its project file
+(projectfile.py); the commands marked [project] below are there only when the project file gives them.
 
 A ledger: {"plan": "speed", "file": "PLAN-speed.md", "state": "running", "next": "...", "updated": <epoch>,
            "steps": [{"id": "R6", "step": "keep the brief's fixed part", "status": "done", "note": "...", "commit": "1a735a18",
@@ -48,7 +47,7 @@ A ledger: {"plan": "speed", "file": "PLAN-speed.md", "state": "running", "next":
                                                     --session-id=<uuid> on its command line) and its transcript as the log, so
                                                     the wake fires when that session ends or goes quiet
   python3 plans.py watch <name> <id> "<regex>" --log <path> [--quiet <min>]   the process that covers a running step AND
-                                                    the log it writes (a path under Public or absolute). turn-end.py counts
+                                                    the log it writes (a path under the root, or absolute). turn-end.py counts
                                                     the step as running only while both hold: a live process matches, and
                                                     the log grew in the last <min> minutes (20 by default; a stage known to
                                                     be quiet longer says so). A process with a still log is STALLED.
@@ -57,63 +56,54 @@ A ledger: {"plan": "speed", "file": "PLAN-speed.md", "state": "running", "next":
                                                     (plans.py set). EVERY watch needs --log and a --quiet of at most 60 min,
                                                     and a step is set running only once watched: ANY ACTIVE PLAN WORK MUST
                                                     BE MONITORABLE (the person, 2026-12-16)
-  python3 plans.py watch <name> <id> --halo <job> [--quiet <min>]   a Halo job: starts halo/mirror.sh (its newest log line to a
-                                                    local log every 5 min), owns the job, needs halo
+  python3 plans.py watch <name> <id> --<watch> <what> [--quiet <min>]   [project] a watch the project file adds (WATCH), e.g.
+                                                    a job on a remote machine whose log is mirrored to a local log
   python3 plans.py running                          THE RESUME VIEW: every running step, its watch, its log's newest line,
                                                     what it owns and its brief (read after a context reset)
   python3 plans.py inuse <worktree name>            exit 1 while a process works in that worktree (wt.sh land asks first)
   (DURABILITY, the person 2026-12-16: one writer at a time (plans/.lock), unique temp files, a wake that reports a
    watch it cannot read instead of crashing and ends when plans.py changes)
-  python3 plans.py brief <name> <id> --task <file> --log <path> [--machine mac|halo|phone|none] [--worktree <repo>:<name>]
+  python3 plans.py brief <name> <id> --task <file> --log <path> [--machine <where>] [--worktree <repo>:<name>]
                                                     THE AGENT BRIEF (the person 2026-12-16): the task plus the standing rules
-                                                    (scope, monitorable, swap, engine sharing, hygiene, measure, end), written to
+                                                    (scope, monitorable, the project's own, hygiene, measure, end), written to
                                                     scratch/briefs/<plan>-<id>.md; send its text as the agent's prompt. watch
                                                     --agent refuses a step whose brief lacks a rule
   python3 plans.py agent <name> <id> <agent id>     AGENT OWNERSHIP (the person 2026-12-16): the agent that works the step,
                                                     recorded at launch; an agent-watched step is set running only once it is
   python3 plans.py agent-ended <agent id> ["<report>"]   its report arrived: a step it leaves running wakes and holds the turn
-  (HALO FILE CLEANUP, the person 2026-12-16: an entry in the Halo's ~/crew-consult that is not shared tooling (HALO_SHARED) and
-   no open step owns (halopath:crew-consult/<entry>), or a running Halo job no running step owns (halo:<job>), holds the turn)
-  (PHONE FILE CLEANUP, the person 2026-12-16: a file in a phone's /data/local/tmp that no open step owns holds the turn)
-  python3 plans.py owns <name> <id> <kind>:<what>...   what a step started: server:<port> halo:<job> halopath:<path> haloport:<port> phone:<path> worktree:<name>
-                                                    path:<path> pid:<pid>. HYGIENE (the person 2026-12-16): the step is not set
-                                                    done/failed/dropped while any is still there, and a model server no running
-                                                    step owns is an orphan that holds the turn
+  (LEFT BEHIND: what the project file counts as left behind with no step owning it (orphans) holds the turn)
+  python3 plans.py owns <name> <id> <kind>:<what>...   what a step started: server:<port> worktree:<name> path:<path> pid:<pid>,
+                                                    and any kind the project file adds. HYGIENE (the person 2026-12-16): the
+                                                    step is not set done/failed/dropped while any is still there
   python3 plans.py release <name> <id> <kind>:<what> "<why>"   handed on or kept on purpose, said
-  python3 plans.py engines [<model name part>]   the model servers up on the Mac (port, model, build, GB); with a model, the
-                                                    port to SHARE (exit 1 if none). ENGINE SHARING (the person 2026-12-16): one
-                                                    server per model file; arms and agents are its clients. Two of one model
-                                                    refuse set running, fire the wake and hold the turn, as swap does
-  (SWAP SAFETY, the person 2026-12-16: a step that uses the Mac is not set running while macOS reports under 35% free or more
-   than 3 model servers are up; the wake fires when either happens, and the Stop hook says so)
-  python3 plans.py wait <name> <id> <on>[,<on>] "<why>"   the step waits, and on what, in a form the Stop hook checks
-: halo | phone | mac (flagged while that is
-                                                    free), <plan>:<step> (flagged once that step is done or dropped),
-                                                    plan:<plan> (flagged once that plan is done), person (must be asked,
-                                                    AskUserQuestion naming the id, since the step last changed). A wait writes its own
-                                                    Status entry; --next "<text>" writes the Next line with it
-  python3 plans.py needs <name> <id> <res>[,<res>]   what a step needs to be worked: halo | phone | mac | person (turn-end.py's
-                                                    idle check: EVERY pending or not-running step whose needs are free
-                                                    blocks a turn end; each free phone or Halo goes to one plan, by
-                                                    PRIORITY in turn-end.py; a waiting step is checked by its "waits")
-  python3 plans.py paths <name> <id> <path>[,<path>...] | none   what a step MADE on disk, a path under Public (".workbench/x") or on
-                                                    the Halo ("Halo:crew-consult/x"). hygiene.py reads it: a path
-                                                    only dropped steps name is freeable, said with the step; one a live step
-                                                    also names is kept. --add appends to what is there
+  python3 plans.py <command> ...                    [project] a command the project file adds (COMMANDS), e.g. a registry
+                                                    of the model servers up
+  (THE GUARD: where the project file has one, a step that uses its guarded machine is not set running while it refuses, and
+   the wake fires when it does, e.g. a machine short of memory)
+  python3 plans.py wait <name> <id> <on>[,<on>] "<why>"   the step waits, and on what, in a form the Stop hook checks: a
+                                                    resource (flagged while it is free), <plan>:<step> (flagged once that step
+                                                    is done or dropped), plan:<plan> (flagged once that plan is done), person
+                                                    (must be asked, AskUserQuestion naming the id, since the step last changed).
+                                                    A wait writes its own Status entry; --next "<text>" writes the Next line too
+  python3 plans.py needs <name> <id> <res>[,<res>]   what a step needs to be worked: person, or a resource the project file
+                                                    names (RESOURCES). turn-end.py's idle check: EVERY pending or not-running
+                                                    step whose needs are free blocks a turn end; each free resource goes to one
+                                                    plan, by the project's PRIORITY; a waiting step is checked by its "waits"
+  python3 plans.py paths <name> <id> <path>[,<path>...] | none   what a step MADE on disk, a path under the root (".workbench/x"),
+                                                    or with the project's prefix (PATH_PREFIX) elsewhere. --add appends
   python3 plans.py wake [--max <min>]               THE LOOP'S WAKE: run with Bash run_in_background, it returns when the work
                                                     changes, so the harness wakes the session to go on: a running step of an
                                                     active plan whose watched process ended, whose log went quiet past its
                                                     quiet minutes, or <max> minutes (default 50) for a fresh look. turn-end.py
                                                     blocks a turn end while steps run and no wake is armed
-  python3 plans.py adopt <PLAN-name.md>             a plan file written in Public/.workbench moves into the repo
-                                                    (AndroidCrew/workbench) and is linked back; turn-end.py blocks a turn
+  python3 plans.py adopt <PLAN-name.md>             a plan file written in the plans folder moves to where the plan files
+                                                    live (beside the ledgers, through a link) and is linked back; turn-end.py blocks a turn
                                                     end while a PLAN-*.md there is not adopted
-  python3 plans.py export                           plans.json again (the board asks for it when it is over 20 s old)"""
+  python3 plans.py export                           plans.json again"""
 import glob, json, os, re, sys, time
 
-# (TRACKED IN THE ANDROIDCREW REPO, workbench/: this file, turn-end.py, wt.sh, every PLAN-*.md and ledger live in AndroidCrew/workbench, and Public's
-# .workbench links to them (plans/, done/, each PLAN-*.md, the scripts). Paths stay Public/.workbench/..., so every caller and
-# the Stop hook read as before; turn-end.py commits the plan files when they change.)
+# (THE TOOLS AND THE PLANS ARE APART: this file, turn-end.py and wt.sh live in The Plan's bin/; the plans folder may link
+# its plans/ into a repository's folder, where turn-end.py records the plan files on their own ref when they change.)
 REPO = os.path.dirname(os.path.realpath(__file__))
 # (THE PLANS FOLDER: PLANS_DIR names it; by default it is .workbench beside the folder this tool's repository sits in, as it
 # always was. It holds plans/ (the ledgers), plans.json, scratch/briefs/. Its parent is the root every relative log path and
@@ -125,9 +115,15 @@ LEDGERS = os.path.join(WB, 'plans')
 # repository's folder, the generated .md files are written there and linked back into the plans folder)
 HOME = os.path.dirname(os.path.realpath(LEDGERS))
 OUT = os.path.join(WB, 'plans.json')
+# (THE PROJECT FILE: what one project adds - its machines, its guard, its own kinds of owned thing, its brief rules, its
+# commands - in <plans folder>/plan_project.py or PLANS_PROJECT; projectfile.py says how. None: those features are off)
+sys.path.insert(0, REPO)
+import projectfile
+PROJECT = projectfile.load(WB)
+_pj = lambda name, default=None: projectfile.get(PROJECT, name, default)
 PLAN_STATES = ('draft', 'confirmed', 'running', 'paused', 'done', 'shelved')
 STEP_STATUSES = ('pending', 'running', 'waiting', 'blocked', 'done', 'dropped')
-RESOURCES = ('halo', 'phone', 'mac', 'person')
+RESOURCES = tuple(_pj('RESOURCES') or ('person',))   # (what a step can need or wait on; the person always)
 SKIP = {'PLAN.md', 'PLAN-TEMPLATE.md'}
 
 
@@ -271,7 +267,7 @@ def gen_md(L):
 
 
 def md_path(L):
-    """where its generated .md lives: the repo's workbench (done/ for a finished plan's file), linked from Public/.workbench"""
+    """where its generated .md lives: beside the ledgers (HOME; done/ for a finished plan's file), linked from the plans folder"""
     f = L.get('file') or f"PLAN-{L['plan']}.md"
     return os.path.join(HOME, f)
 
@@ -384,83 +380,43 @@ def wake(a):
         now = watched()
         changed = [f'{k}: {now.get(k, "no longer running in its ledger")}' for k in sorted(live) if now.get(k) != 'running']
         if changed: print('WAKE: ' + '; '.join(changed)); return
-        g = mac_guard()
-        if g: print('WAKE: SWAP SAFETY: ' + g + ': stop or share model servers now'); return
+        g = guard()
+        if g: print(_pj('GUARD_WAKE', 'WAKE: {g}').format(g=g)); return
         if os.path.getmtime(me) != born: print('WAKE: plans.py changed since this wake was armed: arm it again (python3 .workbench/plans.py wake)'); return
     print(f'WAKE: {int(mx / 60)} min with nothing ended: look again')
 
 
-MAC_SERVERS_MAX = 3   # (model servers on the Mac at once: crew_serve, llama-server, mlx; parallel arms share an engine)
-MAC_PRESSURE_MIN = 35   # (% of memory macOS reports free, memory_pressure; under it the Mac pages)
+def guard():
+    """the project's machine guard (a step that uses the guarded machine is not set running, and the wake fires, while it
+    refuses): '' when safe or when the project has none, else why not"""
+    g = _pj('guard')
+    return g(sys.modules[__name__]) if g else ''
 
 
-def engines():
-    """[{pid, model, port, build, gb}] for every model server up on the Mac (crew_serve <model> <port> ..., llama-server -m <model>
-    --port <port>, mlx_lm.server --model <model> --port <port>), the registry an agent reads to SHARE an engine (plans.py engines)"""
-    import subprocess
-    out = []
-    for l in subprocess.run(['ps', '-axo', 'pid=,rss=,command='], capture_output=True, text=True).stdout.splitlines():
-        if 'grep' in l or not re.search(r'(crew_serve|llama-server|mlx_lm\.server|ollama serve)\s', l): continue
-        pid, rss, cmd = l.split(None, 2)
-        a = cmd.split()
-        model = port = ''
-        if 'crew_serve' in a[0]:
-            model, port = (a[1] if len(a) > 1 else ''), (a[2] if len(a) > 2 else '')
-        else:
-            for i, x in enumerate(a[:-1]):
-                if x in ('-m', '--model'): model = a[i + 1]
-                if x == '--port': port = a[i + 1]
-        out.append({'pid': int(pid), 'model': model, 'port': port, 'build': os.path.basename(os.path.dirname(a[0])) or a[0], 'gb': int(rss) / 1048576})
-    return out
+mac_guard = guard   # (its name before the project file: a caller that imports it still finds it)
 
 
-def shared_problem():
-    """ENGINE SHARING (the person, 2026-12-16, "make engine sharing a plan rule enforced by plans.py"): two servers of one model file
-    on the Mac is a waste that becomes swap (seven copies of one 1.7B took swap to 13 GB that day). '' or why"""
-    by = {}
-    for e in engines(): by.setdefault(os.path.realpath(e['model']) if e['model'] else e['pid'], []).append(e)
-    dup = [v for v in by.values() if len(v) > 1]
-    return '; '.join(f"{len(v)} servers of {os.path.basename(v[0]['model'])} (ports {', '.join(x['port'] for x in v)}): share one"
-                     for v in dup)
+def orphans():
+    """HYGIENE: what is left behind that no step owns, as the project counts it ([] with no project file)"""
+    o = _pj('orphans')
+    return o(sys.modules[__name__]) if o else []
 
 
-OWN_KINDS = ('server', 'halo', 'halopath', 'haloport', 'phone', 'worktree', 'path', 'pid')
+OWN_KINDS = tuple(_pj('OWN_KINDS') or ('server', 'worktree', 'path', 'pid'))
+OWN_LABELS = {'server': '<port>', 'worktree': '<name>', 'path': '<path>', 'pid': '<pid>', **(_pj('OWN_LABELS') or {})}
 
 
 def owned_live(r):
-    """is a resource a step owns still there? r is <kind>:<what>: server:<port> (a process listens there), halo:<job> (running on the
-    Halo), halopath:<path> and haloport:<port> (on the Halo, over ssh), phone:<path> (exists on the attached phone), worktree:<name> (Public/.worktrees/<name>), path:<path> (exists here), pid:<pid>"""
+    """is a resource a step owns still there? r is <kind>:<what>: server:<port> (a process listens there), worktree:<name>
+    (<root>/.worktrees/<name>), path:<path> (exists here), pid:<pid>; the project file answers for its own kinds"""
     import subprocess
     k, _, w = r.partition(':')
     if k == 'server':
         return bool(subprocess.run(['lsof', '-nP', f'-iTCP:{w}', '-sTCP:LISTEN', '-t'], capture_output=True, text=True).stdout.strip())
-    if k == 'halo':
-        hp = os.path.join(WB, 'halo')
-        if hp not in sys.path: sys.path.insert(0, hp)
-        try:
-            import halo
-            return halo.state(w) == 'running'
-        except Exception: return False
-    if k in ('halopath', 'haloport'):
-        # (on the Halo, read over ssh: halopath:<path> (absolute, or under ~), haloport:<port> (a process listens there). A Halo that
-        #  does not answer counts as still there: a step is never closed on a check that could not be made)
-        hp = os.path.join(WB, 'halo')
-        if hp not in sys.path: sys.path.insert(0, hp)
-        try:
-            import halo
-            if k == 'halopath':
-                code, out = halo.there(f'test -e {shlex_q(w) if w.startswith("/") else "~/" + shlex_q(w)} && echo THERE || echo GONE')
-            else:
-                if not w.isdigit(): return True
-                code, out = halo.there(f'ss -ltn 2>/dev/null | grep -q ":{w} " && echo THERE || echo GONE')
-            return 'GONE' not in out
-        except Exception: return True
-    if k == 'phone':
-        # (every attached phone: a path left on any of them is still there; no phone attached cannot prove it gone)
-        ds = phones()
-        if not ds: return True
-        return any(subprocess.run(['adb', '-s', d, 'shell', f'ls -d {shlex_q(w)}'], capture_output=True, text=True, timeout=20).returncode == 0
-                   for d in ds)
+    pl = _pj('owned_live')
+    if pl:
+        got = pl(sys.modules[__name__], k, w)
+        if got is not None: return got
     if k == 'worktree':
         return os.path.isdir(os.path.join(os.path.dirname(WB), '.worktrees', w))
     if k == 'path':
@@ -471,108 +427,16 @@ def owned_live(r):
     return False
 
 
-PHONE_TMP = '/data/local/tmp'
-PHONE_NOT_OURS = {'.studio', 'dalvik-cache', 'vysor.pwd'}   # (Android Studio's, the runtime's, Vysor's: on the phone before any of our runs)
-
-
-def phones():
-    """serials of the attached phones (adb devices), [] when none or adb is missing"""
-    import subprocess
-    try: out = subprocess.run(['adb', 'devices'], capture_output=True, text=True, timeout=8).stdout
-    except (OSError, subprocess.TimeoutExpired): return []
-    return [l.split()[0] for l in out.splitlines()[1:] if l.strip().endswith('device')]
-
-
-def phone_orphans():
-    """PHONE FILE CLEANUP (the person, 2026-12-16: "make phone file cleanup a plan rule enforced by plans.py"): entries in the phones'
-    /data/local/tmp that no open step owns (plans.py owns <plan> <id> phone:<path>; an open step is any not done or dropped, so a
-    waiting step keeps its bench files on purpose). Found that day: 2.6 GB of earlier runs (ks13b, ellama69, bb-head, bb-pin) that no
-    plan named. [why], empty when clean"""
-    import subprocess
-    ds = phones()
-    if not ds: return []
-    owned = set()
-    for lp in glob.glob(os.path.join(LEDGERS, '*.json')):
-        try: L = json.load(open(lp))
-        except (OSError, ValueError): continue
-        for st in L.get('steps') or []:
-            if st.get('status') in ('done', 'dropped'): continue
-            for r in st.get('owns') or []:
-                if r.startswith('phone:' + PHONE_TMP + '/'): owned.add(r[len('phone:' + PHONE_TMP + '/'):].split('/')[0])
-    out = []
-    for d in ds:
-        try: ls = subprocess.run(['adb', '-s', d, 'shell', f'ls -A {PHONE_TMP}'], capture_output=True, text=True, timeout=15).stdout.split()
-        except subprocess.TimeoutExpired: continue
-        for e in ls:
-            if e not in owned and e not in PHONE_NOT_OURS:
-                out.append(f"phone {d}: {PHONE_TMP}/{e} is owned by no open step: remove it (pull what must be kept first), or plans.py owns <plan> <step> phone:{PHONE_TMP}/{e}")
-    return out
-
-
-HALO_SHARED = {   # (the Halo's ~/crew-consult entries that are shared tooling or stores, kept on purpose, each with why)
-    'bin': 'helper binaries', 'gguf-py': 'gguf conversion library', 'llama-latest': 'llama.cpp head build (servers, converters)',
-    'logs': 'every Halo job log (halo.py)', 'throttle.sh': 'load throttle', 'train-venv': 'the training environment',
-    'vulkan-sdk': 'Vulkan SDK for builds', 'native': 'the engine build the Halo twin plays with', 'train': 'the trainers',
-    'loop': 'the RSI loop', 'loopdata': 'the RSI loop data', 'ggufs': 'the model store (every model file the plays use)',
-}
-
-
-def halo_orphans():
-    """HALO FILE CLEANUP (the person, 2026-12-16: "make halo file cleanup a plan rule enforced by plans.py"): every top-level entry
-    in the Halo's ~/crew-consult is shared tooling (HALO_SHARED) or owned by an open step (plans.py owns <plan> <id>
-    halopath:crew-consult/<entry>), and every Halo job still running is owned by a RUNNING step (halo:<job>). Found that day: an ASAN
-    build (2.3 GB), an old HVX build, a FLUX bridge and the parked Majorana (5.6 GB) that no plan named. [why]; [] when the Halo
-    does not answer (no claim either way)"""
-    owned, jobs = set(), set()
-    for lp in glob.glob(os.path.join(LEDGERS, '*.json')):
-        try: L = json.load(open(lp))
-        except (OSError, ValueError): continue
-        for st in L.get('steps') or []:
-            if st.get('status') in ('done', 'dropped'): continue
-            for r in st.get('owns') or []:
-                k, _, w = r.partition(':')
-                if k == 'halopath':
-                    w = re.sub(r'^/home/[^/]+/', '', w).lstrip('~/')
-                    if w.startswith('crew-consult/'): owned.add(w[len('crew-consult/'):].split('/')[0])
-                if k == 'halo' and st.get('status') == 'running': jobs.add(w)
-    hp = os.path.join(WB, 'halo')
-    if hp not in sys.path: sys.path.insert(0, hp)
-    try:
-        import halo
-        code, out = halo.there('cd ~/crew-consult 2>/dev/null && ls -A; echo @@JOBS; cd logs 2>/dev/null && for p in *.pid; do '
-                               'j=${p%.pid}; [ -f $j.exit ] || { kill -0 $(cat $p) 2>/dev/null && echo $j; }; done', timeout=20)
-    except Exception: return []
-    if '@@JOBS' not in out: return []
-    ents, _, js = out.partition('@@JOBS')
-    why = [f"Halo: ~/crew-consult/{e} is owned by no open step: remove it (pull what must be kept first), or plans.py owns <plan> "
-           f"<step> halopath:crew-consult/{e}" for e in ents.split() if e not in HALO_SHARED and e not in owned]
-    why += [f"Halo: job {j} runs and no running step owns it: stop it (halo.py stop {j}), or plans.py owns <plan> <step> halo:{j}"
-            for j in js.split() if j not in jobs]
-    return why
-
-
 def shlex_q(x):
     import shlex
     return shlex.quote(x)
 
 
-def orphans():
-    """HYGIENE (the person, 2026-12-16: "make server cleanup a plan rule enforced by plans.py ... more broadly, hygiene"): model
-    servers up on the Mac that no RUNNING step owns (plans.py owns <plan> <id> server:<port>). A server outlives its work when its
-    step ends without stopping it; seven did that day. [why], empty when clean"""
-    owned = set()
-    for lp in glob.glob(os.path.join(LEDGERS, '*.json')):
-        try: L = json.load(open(lp))
-        except (OSError, ValueError): continue
-        for st in L.get('steps') or []:
-            if st.get('status') == 'running':
-                owned |= {r.split(':', 1)[1] for r in st.get('owns') or [] if r.startswith('server:')}
-    return [f"server :{e['port']} ({os.path.basename(e['model'])}, {e['gb']:.1f} GB, pid {e['pid']}) is owned by no running step: "
-            f"stop it, or plans.py owns <plan> <step> server:{e['port']}" for e in engines() if e['port'] not in owned]
-
-
 BRIEFS = os.path.join(WB, 'scratch', 'briefs')
-BRIEF_MARKS = ('SCOPE:', 'MONITORABLE:', 'SWAP SAFETY:', 'ENGINE SHARING:', 'HYGIENE:', 'MEASURE:', 'END:')
+BRIEF_RULES = list(_pj('BRIEF_RULES') or [])   # (the project's own rules, (MARK:, text), after MONITORABLE)
+BRIEF_MARKS = ('SCOPE:', 'MONITORABLE:') + tuple(m for m, _ in BRIEF_RULES) + ('HYGIENE:', 'MEASURE:', 'END:')
+BRIEF_SCOPE = _pj('BRIEF_SCOPE') or ('you work for the session that launched you, only under {root}/, never git push. {land} '
+                                     'Work files go in the folder of your log below.')
 
 
 def brief_rules(plan, sid, log, machine, wt):
@@ -583,13 +447,14 @@ def brief_rules(plan, sid, log, machine, wt):
             f"Land with bash {WB}/wt.sh land {wt.split(':')[0]} {wt.split(':')[1]} \"<plain title>\" <body file>; "
             "landing bodies carry no plan ids and no \"the person\"; .md/.json/.yaml pass npx --yes prettier@3.10.2 --check (run --write first). "
             "Never git push; commit only on your branch.") if wt else "You have no worktree: write no code into any repository, commit nothing."
+    scope = BRIEF_SCOPE.format(root=ROOT, land=land)
+    extra = ''.join(f"{m} {t.format(P=P, wb=WB, root=ROOT, machine=machine, plan=plan, sid=sid, log=log)}\n" for m, t in BRIEF_RULES)
+    kinds = ' | '.join(f'{k}:{OWN_LABELS.get(k, "<what>")}' for k in OWN_KINDS)
     return f"""
 ---- STANDING RULES (plan {plan}, step {sid}; written by plans.py brief) ----
-SCOPE: you work for the consultant session, only under {ROOT}/: no board cards, no tools of the parent repo, never git push. {land} CONSULTANT.md there holds standing knowledge (166 KB+): grep it, never read it whole. Work files go in the folder of your log below.
+SCOPE: {scope}
 MONITORABLE: append a timestamped line (date -u +%Y-%m-%dT%H:%M:%SZ) to {log} at each meaningful step and at least every 15 minutes, also while a long job runs (what runs, how far, spend so far). The plan watches that file; quiet past the step's limit reads as stalled.
-SWAP SAFETY: before starting anything heavy on the Mac, python3 {WB}/halo/halo.py mac 4 must pass (it refuses under 35% free by memory pressure). Never start work while it refuses; long runs go in the background; no foreground sleep. This step's machine: {machine}.
-ENGINE SHARING: one model server per model file on the Mac. Before starting a server run {P} engines <model name part>: use the port it prints as a client (at most 4 requests in flight, never stop it); start one only if none is up and halo.py mac passes, then register it (HYGIENE). The Halo: python3 {WB}/halo/halo.py status|fits|run|log|wait|stop, low priority, only under ~/crew-consult.
-HYGIENE: register everything you start that outlives a command, the moment it exists: {P} owns {plan} {sid} server:<port> | halo:<job> | halopath:<path on the Halo> | haloport:<port on the Halo> | phone:<path> | worktree:<name> | path:<path> | pid:<pid>. Stop and remove it before you end; one that must stay is released with its reason: {P} release {plan} {sid} <kind>:<what> "<why>". The step cannot be set done while anything it owns is still there.
+{extra}HYGIENE: register everything you start that outlives a command, the moment it exists: {P} owns {plan} {sid} {kinds}. Stop and remove it before you end; one that must stay is released with its reason: {P} release {plan} {sid} <kind>:<what> "<why>". The step cannot be set done while anything it owns is still there.
 MEASURE: never quote a number from an unfinished run; give n and spread (se or a 95% interval); time or measure the unchanged thing twice where noise matters; say the spend.
 END: {P} set {plan} {sid} done "<one-line result>" (or failed "<why>"); retry once on FileNotFoundError on plans.json.tmp. Your final message is the report: plain English, numbers with n and spread, what landed (commit) or not, what you recommend next.
 """
@@ -600,27 +465,6 @@ def brief_ok(path):
     try: t = open(path).read()
     except OSError: return list(BRIEF_MARKS)
     return [m for m in BRIEF_MARKS if m not in t]
-
-
-def mac_guard():
-    """SWAP SAFETY ON THE MAC (the person, 2026-12-16: "careful with swap on the mac", then "make swap safety a plan rule enforced
-    by plans.py"): '' when the Mac is safe, else why not. That day seven copies of one 1.7B (~3 GB each) and the picker (7 GB) took
-    swap to 13 GB while the free-page count said 10 GB free. Two readings: macOS's own memory pressure (swap "used" only falls as old
-    pages are read back, so it is reported, not gated), and the number of model servers up"""
-    import subprocess
-    why = []
-    out = subprocess.run(['memory_pressure'], capture_output=True, text=True).stdout
-    m = re.search(r'free percentage: ([0-9]+)%', out)
-    if m and int(m.group(1)) < MAC_PRESSURE_MIN:
-        why.append(f'the Mac is paging ({m.group(1)}% free by memory pressure, floor {MAC_PRESSURE_MIN}%)')
-    ps = subprocess.run(['ps', '-axo', 'rss=,command='], capture_output=True, text=True).stdout.splitlines()
-    srv = [l for l in ps if re.search(r'(crew_serve|llama-server|mlx_lm\.server|ollama serve)\s', l) and 'grep' not in l]
-    if len(srv) > MAC_SERVERS_MAX:
-        gb = sum(int(l.split()[0]) for l in srv) / 1048576
-        why.append(f'{len(srv)} model servers are up ({gb:.0f} GB; at most {MAC_SERVERS_MAX}: parallel arms share an engine)')
-    sp = shared_problem()
-    if sp: why.append('ENGINE SHARING: ' + sp)
-    return '; '.join(why)
 
 
 QUIET_MAX = 60   # (minutes: a watch quieter than this cannot show a stall in time; the work writes progress lines more often)
@@ -676,7 +520,7 @@ def agent_state(st, quiet=20):
     return 'running', ''
 
 
-READ_ONLY = ('wake', 'engines', 'show', 'md', 'export', 'running', 'inuse', 'log-tail')
+READ_ONLY = ('wake', 'show', 'md', 'export', 'running', 'inuse', 'log-tail') + tuple(_pj('READ_ONLY_COMMANDS') or ())
 
 
 def lock():
@@ -751,19 +595,9 @@ def main(a):
         if pids:
             print(f'{a[1]}: {len(pids)} process(es) have their working folder in {wt} (pids {", ".join(pids[:8])}): it is in use'); sys.exit(1)
         print(f'{a[1]}: nothing runs in it'); return
-    if a and a[0] == 'engines':
-        # (the registry: which model servers are up, so work SHARES one; with a model name, the port to use, exit 1 if none)
-        es = engines()
-        want = a[1] if len(a) > 1 else ''
-        hit = [e for e in es if want and want in os.path.basename(e['model'])]
-        for e in (hit if want else es): print(f"port {e['port'] or '?'}  {os.path.basename(e['model'])}  build {e['build']}  {e['gb']:.1f} GB  pid {e['pid']}")
-        if not es: print('no model server is up')
-        g = mac_guard()
-        if g: print('NOT SAFE: ' + g)
-        if want and not hit:
-            print(f'no server of {want} is up: start ONE only if halo.py mac passes, and say its port so the rest share it')
-            sys.exit(1)
-        return
+    if a and a[0] in (_pj('COMMANDS') or {}):
+        # (a command the project file adds, e.g. a registry of the servers up: it is given this module and its arguments)
+        _pj('COMMANDS')[a[0]](sys.modules[__name__], a[1:]); return
     if a and a[0] == 'adopt':
         src = os.path.join(WB, os.path.basename(a[1]))
         if os.path.islink(src) or not os.path.isfile(src): die(f'{src} is not a plan file of its own (a link is adopted already)')
@@ -834,8 +668,9 @@ def main(a):
             die(f'{a[0]} is NOT confirmed: it is not ready for the loop. Put right, then confirm again:\n{why}')
         L.setdefault('log', []).append({'t': time.strftime('%H:%M'), 'at': time.time(), 'text': f'Confirmed by the person: "{words}"; plan-check clean, ready for the loop.'}); save(L)
         print(f'{a[0]}: confirmed, and ready for the loop (plan-check clean)'); return
-    o, a = opts([x if x != '--add' else '--add=1' for x in a], {'group', 'note', 'commit', 'log', 'quiet', 'later', 'session', 'next', 'agent', 'task', 'machine', 'worktree', 'brief', 'halo'})
+    o, a = opts([x if x != '--add' else '--add=1' for x in a], {'group', 'note', 'commit', 'log', 'quiet', 'later', 'session', 'next', 'agent', 'task', 'machine', 'worktree', 'brief'} | set(_pj('WATCH') or {}))
     if '--add=1' in a: a.remove('--add=1'); o['add'] = '1'
+    if not a: die(__doc__.split('\n\n')[-1])   # (a command with no plan named: its usage, never a traceback)
     L = load(a[0])
     if cmd == 'add':
         sid, text = a[1], a[2]; status = a[3] if len(a) > 3 else 'pending'
@@ -853,10 +688,9 @@ def main(a):
             if live: die(f'{s["id"]} is not set {a[2]}: it still has {", ".join(live)}. HYGIENE (the person, 2026-12-16): a step ends '
                          f'clean: stop or remove them, or plans.py release {L["plan"]} {s["id"]} <kind>:<what> "<why it stays>"')
             s['owns'] = []
-        if a[2] == 'running' and ('mac' in (s.get('needs') or []) or not s.get('needs')):
-            g = mac_guard()
-            if g: die(f'{s["id"]} is not set running: {g}. SWAP SAFETY (the person, 2026-12-16): stop or share model servers first '
-                      f'(a step that runs only on the Halo or the phone says so: plans.py needs {L["plan"]} {s["id"]} halo|phone)')
+        if a[2] == 'running' and (_pj('GUARD_RESOURCE') in (s.get('needs') or []) or not s.get('needs')):
+            g = guard()
+            if g: die(_pj('GUARD_REFUSAL', '{sid} is not set running: {g}').format(sid=s['id'], g=g, plan=L['plan']))
         if a[2] == 'running' and s.get('agent') and not s.get('agent_id'):
             die(f'{s["id"]} is watched as an agent step and no agent is recorded for it: launch the agent with its brief, then '
                 f'plans.py agent {L["plan"]} {s["id"]} <agent id>, then set it running (AGENT OWNERSHIP, the person 2026-12-16)')
@@ -877,23 +711,10 @@ def main(a):
     elif cmd == 'asked':
         s = step(L, a[1]); s['asked'] = time.time()
         if len(a) > 2: s['question'] = a[2]
-    elif cmd == 'watch' and 'halo' in o:
-        # (A HALO JOB WATCHED HERE: its log lives on the Halo, out of the Stop hook's reach; halo/mirror.sh copies its newest line to a
-        #  local log every 5 min. Started here, detached, and owned by the step (HYGIENE), so a watch can never be set without its mirror)
-        import subprocess
-        job = o['halo']
-        if not re.fullmatch(r'[A-Za-z0-9_.-]+', job): die(f'--halo takes a job name, not "{job}"')
-        lg = os.path.join(WB, 'scratch', 'halo-mirror', f'{job}.log'); os.makedirs(os.path.dirname(lg), exist_ok=True)
-        rx = f'mirror\\.sh {re.escape(job)} '
-        ps_ = subprocess.run(['ps', '-axo', 'pid=,command='], capture_output=True, text=True).stdout
-        if not re.search(rx, ps_):
-            subprocess.Popen(['bash', os.path.join(WB, 'halo', 'mirror.sh'), job, lg, '5'], stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, start_new_session=True)
-            time.sleep(1)
-        s = step(L, a[1]); s['watch'] = rx; s['log'] = lg; s['quiet'] = float(o.get('quiet') or 20); s.pop('agent', None)
-        s['needs'] = sorted(set((s.get('needs') or []) + ['halo']))
-        s['owns'] = sorted(set((s.get('owns') or []) + [f'halo:{job}']))
-        print(f'{s["id"]} watched on the Halo job {job} through {lg}')
+    elif cmd == 'watch' and set(o) & set(_pj('WATCH') or {}):
+        # (a watch the project file adds, e.g. a job on a remote machine whose log is mirrored here: --<its name> <what>)
+        k = next(k for k in (_pj('WATCH') or {}) if k in o)
+        _pj('WATCH')[k](sys.modules[__name__], L, a[1], o[k], o)
     elif cmd == 'watch' and 'agent' in o:
         monitorable(o)
         bp = o.get('brief') or step(L, a[1]).get('brief') or os.path.join(BRIEFS, f"{L['plan']}-{step(L, a[1])['id']}.md")
@@ -942,7 +763,7 @@ def main(a):
         on = [x for x in a[2].split(',') if x]
         for x in on:
             if not (x in RESOURCES or re.fullmatch(r'plan:[a-z0-9-]+|[a-z0-9-]+:[A-Za-z0-9-]+', x)):
-                die(f'wait on is halo | phone | mac | person | <plan>:<step> | plan:<plan>, not "{x}"')
+                die(f'wait on is {" | ".join(RESOURCES)} | <plan>:<step> | plan:<plan>, not "{x}"')
         if len(a) < 4 or not a[3].strip(): die('wait needs its why, in words')
         # (ONE COMMAND FOR ONE CHANGE, 2026-12-15: a wait used to take three more turn ends - the Stop hook then asked for a Status
         #  entry, then a Next line, one at a time. A wait now writes its own Status entry, and --next writes the Next line with it)
@@ -957,7 +778,7 @@ def main(a):
         try: task = open(o['task']).read().strip()
         except OSError: die(f'no task file {o["task"]}')
         wt = o.get('worktree', '')
-        if wt and ':' not in wt: die('--worktree takes <repo>:<name>, e.g. AndroidCrew:hvx')
+        if wt and ':' not in wt: die('--worktree takes <repo>:<name>, e.g. MyRepo:fix')
         s = step(L, a[1]); os.makedirs(BRIEFS, exist_ok=True)
         bp = os.path.join(BRIEFS, f"{L['plan']}-{s['id']}.md")
         open(bp, 'w').write(task + '\n' + brief_rules(L['plan'], s['id'], o['log'], o.get('machine', 'mac'), wt))
@@ -971,7 +792,7 @@ def main(a):
             die(f'{s["id"]} is already worked by agent {s["agent_id"]}, not ended: plans.py agent-ended {s["agent_id"]} first')
         s['agent_id'] = aid; s['agent_at'] = time.time(); s.pop('agent_ended', None)
     elif cmd == 'owns':
-        # (HYGIENE: what a step started and must leave clean: server:<port> halo:<job> phone:<path> worktree:<name> path:<path> pid:<pid>)
+        # (HYGIENE: what a step started and must leave clean: server:<port> worktree:<name> path:<path> pid:<pid>, and the project's kinds)
         rs = [x for x in a[2:] if x]
         bad = [x for x in rs if x.partition(':')[0] not in OWN_KINDS or not x.partition(':')[2]]
         if not rs or bad: die('owns takes <kind>:<what> ..., kind one of ' + ', '.join(OWN_KINDS) + (f'; not {bad}' if bad else ''))
@@ -989,7 +810,9 @@ def main(a):
         if a[2] == 'none': s = step(L, a[1]); s['paths'] = []; s['made_nothing'] = True; save(L); return   # (it made nothing on disk: said, so hygiene does not ask)
         ps_ = [x.strip() for x in a[2].split(',') if x.strip()]
         for x in ps_:
-            if x.startswith('/') or '..' in x or not re.fullmatch(r'(Halo:)?[A-Za-z0-9_.~/-]+', x): die(f'"{x}" is not a path under Public or Halo:<path under ~>')
+            pre = re.escape(_pj('PATH_PREFIX') or '')
+            if x.startswith('/') or '..' in x or not re.fullmatch((f'({pre})?' if pre else '') + r'[A-Za-z0-9_.~/-]+', x):
+                die(f'"{x}" is not a path under {os.path.basename(ROOT)}{_pj("PATH_HELP", "")}')
         s = step(L, a[1]); s['paths'] = (s.get('paths') or []) + ps_ if 'add' in o else ps_
     elif cmd == 'rm': L['steps'].remove(step(L, a[1]))
     elif cmd == 'state':

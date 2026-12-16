@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
-"""turn-end.py - THE STATE AT THE END OF A TURN, read off the machine. Run by the Stop hook in Public/.claude/settings.json; prints one JSON object whose
-systemMessage the app shows under the turn. No model, no network, about a second: processes, the engine track's stage files,
-staged snapshots against each repository's history, the newest RSI pass, the handoff's age. The consultant's own reply carries what only
-it knows (what was done, what is next, what needs the person); this carries what the machine knows, so neither is guessed.
-Sections with nothing in them are left out; with nothing at all it prints nothing.
-THE PLAN COMES FIRST when .workbench/plan.json exists (plan.py keeps it): each step with its state, and each RUNNING step checked against the machine,
-so a step the plan calls running whose log ended, failed or went quiet, or whose process is gone, is marked "!" with why. Running
-lines a step accounts for (its watch.covers) are not repeated below it. Print-only, like the rest: it never blocks a turn.
-THE HOOK PRINTS ONE LINE. one_line() packs the same state: plan count, each running step (a
-flagged one with its "!" and why), what else runs, snapshots waiting by repository, notices. The whole block is --text.
+"""turn-end.py - THE STATE AT THE END OF A TURN, read off the machine. Run by a Claude Code Stop hook (README: "Wiring the Stop
+hook"); prints one JSON object whose systemMessage the app shows under the turn. No model, no network of its own, about a second.
+The agent's own reply carries what only it knows (what was done, what is next, what needs the console); this carries what the
+machine knows, so neither is guessed. Sections with nothing in them are left out. What one project adds - the processes worth
+naming, work waiting on the person, notices, its machines and how free they are, its guard and what it counts as left behind -
+comes from its project file (projectfile.py); without one those parts are empty.
+THE HOOK PRINTS ONE LINE. one_line() packs the state: each running plan from its ledger (what runs, what stalled, what is idle),
+what else runs, what waits on the person, notices. The whole block is --text.
   python3 .workbench/turn-end.py            (the hook's form: JSON, one line)
   python3 .workbench/turn-end.py --line     (that line, as text)
   python3 .workbench/turn-end.py --text     (the whole block, to read by hand)
@@ -23,7 +21,7 @@ BLOCKED on the person that has not been put to them with AskUserQuestion since i
 session's AskUserQuestion calls and stamps a blocked step asked (plans.py asked) when a question names its id ("Speed W1: ...");
 a question asked some other way is stamped by hand. Any of these BLOCKS the turn once, with the reason; never twice in a row (the hook's stop_hook_active: the second
 stop is let through, the problems then in the state line). And (6) IDLE CAPACITY: a
-workable step whose needs are free (plans.py needs: halo, phone, mac), every step of every running plan, each free Halo or phone
+workable step whose needs are free (plans.py needs: the resources the project file names), every step of every running plan, each free Halo or phone
 handed to one step in PRIORITY order; a running step whose process runs but whose log stopped growing (STALLED); a waiting step
 whose "on" (plans.py wait) is free, ended, or the person unasked - see ledger_view() and
 idle_problems(). The state line shows each running plan from its ledger: what runs, what stalled, what is IDLE with what free.
@@ -35,7 +33,19 @@ PUB = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)
 REPO_WB = os.path.dirname(os.path.realpath(__file__))   # (this file's folder: plans.py is beside it)
 # (THE PLANS FOLDER, as plans.py reads it: PLANS_DIR names it, else .workbench in that folder; its parent is then the root)
 if os.environ.get('PLANS_DIR'): PUB = os.path.dirname(os.path.abspath(os.environ['PLANS_DIR']))
-AC = f'{PUB}/AndroidCrew'; TK = f'{AC}/.train/engine/track'; WB = os.path.abspath(os.environ.get('PLANS_DIR') or f'{PUB}/.workbench')
+WB = os.path.abspath(os.environ.get('PLANS_DIR') or f'{PUB}/.workbench')
+# (THE PROJECT FILE, as plans.py loads it: one module, shared; its turn-end hooks take this module (T) for sh, PUB, WB, plans())
+sys.path.insert(0, REPO_WB)
+import projectfile
+PROJECT = projectfile.load(WB)
+_pj = lambda name, default=None: projectfile.get(PROJECT, name, default)
+T = sys.modules[__name__]
+
+
+def plans():
+    """plans.py, beside this file"""
+    import plans as p
+    return p
 
 
 def sh(cmd):
@@ -44,90 +54,31 @@ def sh(cmd):
 
 
 def running():
-    ps = sh('ps -axo pid=,etime=,command=')
-    out = []
-    def has(pat): return [l for l in ps.splitlines() if re.search(pat, l) and 'turn-end.py' not in l and 'grep' not in l]
-    if has(r'track\.py run'):
-        out.append('engine track: ' + (candidate() or 'running, no candidate open (timing a Setup or finding one)'))
-    seen = set()  # (a play script runs in a shell and its subshell: one line a job, the longer-running one's time)
-    # (THE OLD LOOP'S PLAY SCRIPTS WENT 2026-12-08, plan step 9: what plays on the Halo now is the friends twin, Safety and twin-gpu)
-    for l in has(r'bash .*(twin-halo|twin-gpu|safety)\.sh \S+'):
-        m = re.search(r'(twin-halo|twin-gpu|safety)\.sh (\S+)', l)
-        if m.groups() in seen: continue
-        seen.add(m.groups()); out.append(f'Halo: {m.group(1)} {m.group(2)} ({l.split()[1]} so far)')
-    for l in has(r'bash .*cycle\.sh \d+'):
-        m = re.search(r'cycle\.sh (\d+) (\S+)', l)
-        if m: out.append(f'Friends Training: cycle {m.group(1)} ({m.group(2)})'); break
-    for l in has(r'lessons\.py friends\d+ '):
-        m = re.search(r'lessons\.py (friends\d+) (\S+)', l)
-        if m: out.append(f'the lessons lane: {m.group(1)} ({m.group(2)})'); break
-    if has(r'logcat -v threadtime'): out.append('a phone log capture (stop it when its evidence is in hand)')
-    return list(dict.fromkeys(out))
-
-
-def candidate(recent=None):
-    """the open engine candidate's stage, or (recent=seconds) one that ended that recently"""
-    for d in sorted(glob.glob(f'{TK}/[0-8][0-9]/stages.json'), reverse=True):
-        try: x = json.load(open(d))
-        except (OSError, ValueError): continue
-        n = os.path.basename(os.path.dirname(d))
-        if recent is not None:
-            if x.get('ended') and time.time() - x['ended'] < recent:
-                last = next((s for s in reversed(x['stages']) if s['state'] not in ('idle',)), x['stages'][-1])
-                return f"candidate {n} {'DROPPED' if x.get('dropped') else 'ended'} at {last['stage']}: {(last.get('said') or '')[:160]}"
-            continue
-        if x.get('ended'): continue
-        cur = next((s for s in x['stages'] if s['state'] not in ('done',)), x['stages'][-1])
-        return f"candidate {n} at {cur['stage']} ({cur['state']}): {(cur.get('said') or '')[:110]}"
-    return None
+    """what runs that is worth naming at a turn's end (the project's running())"""
+    f = _pj('running')
+    return f(T) if f else []
 
 
 def snapshots():
-    out = []
-    for d in sorted(glob.glob(f'{WB}/commits/*/')):
-        repo = os.path.basename(d.rstrip('/'))
-        if not os.path.isdir(f'{PUB}/{repo}/.git'): continue
-        done = set(sh(f'git -C "{PUB}/{repo}" log -400 --format=%s').splitlines())
-        pend, unattributed = [], []
-        for s in sorted(glob.glob(f'{d}[0-9]*/')):
-            m = f'{s}MESSAGE.txt'
-            if not os.path.exists(m): pend.append(os.path.basename(s.rstrip('/'))[:3] + ' (no message)'); continue
-            lines = open(m).read().strip().splitlines()
-            if not lines or lines[0].strip() in done: continue
-            pend.append(os.path.basename(s.rstrip('/'))[:3])
-            if not lines[-1].startswith('Co-Authored-By: '): unattributed.append(pend[-1])
-        if pend:
-            out.append(f'{repo}: {len(pend)} snapshot(s) staged ({pend[0]}-{pend[-1]}), for `bash .workbench/commit.sh {repo}`'
-                       + (f'; NO ATTRIBUTION on {", ".join(unattributed)}: the commit will refuse' if unattributed else ''))
-    return out
+    """what waits on the person (the project's snapshots())"""
+    f = _pj('snapshots')
+    return f(T) if f else []
 
 
-def notices():
-    out = []
-    try:
-        # (RSI IS THE TRAINING PASSES: the newest .train/ks/passes/pass-<n>.json, and its code cycle (ks/codecycle.py, the pass's
-        # 'code' stage). Until 2026-12-14 this read the Friends Training loop's rsi.on / rsi.paused; that loop is retired)
-        ps = []
-        for f in glob.glob(f'{AC}/.train/ks/passes/pass-*.json'):
-            try: ps.append(json.load(open(f)))
-            except (OSError, ValueError): continue
-        if ps:
-            p = max(ps, key=lambda r: (r.get('n') if r.get('n') is not None else -1, r.get('started') or 0))
-            v, k = p.get('verdict') or {}, p.get('code')
-            state = ('kept' if v.get('kept') else 'not kept') if v else ('stopped' if p.get('stopped') or p.get('minutes') else 'running')
-            line = f"RSI pass {p.get('n')}: {state}"
-            if k: line += f"; code cycle {k.get('target') or 'no target'}: " + ('kept' if k.get('kept') else 'not kept') + (f" ({str(k.get('why') or '')[:80]})" if not k.get('kept') and k.get('why') else '')
-            out.append(line)
-    except (OSError, ValueError, TypeError): pass
-    ended = candidate(recent=3600)
-    if ended: out.append(ended)
+def handoff_notice():
+    """the agent's handoff (.claude/HANDOFF.md, else the plans folder's HANDOFF.md) more than 3 h old"""
     # (the consultant's handoff moved to .claude/HANDOFF.md, where the context-reset resume reads it; the newer of the two counts)
     hs = [h for h in (f'{PUB}/.claude/HANDOFF.md', f'{WB}/HANDOFF.md') if os.path.exists(h)]
     if hs:
         age = (time.time() - max(os.path.getmtime(h) for h in hs)) / 3600
-        if age > 3: out.append(f'the handoff is {age:.0f} h old: rewrite it at the next safe break')
-    if not sh('lsof -nP -iTCP:8799 -sTCP:LISTEN -t').strip(): out.append('the training dashboard (:8799) is DOWN')
-    return out
+        if age > 3: return [f'the handoff is {age:.0f} h old: rewrite it at the next safe break']
+    return []
+
+
+def notices():
+    """the project's notices (which say the handoff's age where they want it), else the handoff's age alone"""
+    f = _pj('notices')
+    return f(T) if f else handoff_notice()
 
 
 GLYPH = {'done': '✓', 'running': '▶', 'waiting': '·', 'pending': '·', 'blocked': '✗', 'dropped': '–'}
@@ -225,7 +176,6 @@ def one_line(plan, S, view=()):
 # ledger step may say what it needs (plans.py needs): halo, phone, mac, person. A RUNNING plan with nothing of it running (no
 # running step whose watch matches a live process) whose first workable step needs only free resources blocks the turn end:
 # start it, or set it waiting with the reason. Person-needs are never free here: they go through check (5).
-HALO_BUSY = r'halo-queue\d*\.sh|truth\.(?:sh|py) |twin-halo\.sh|safety\.sh|gen_prompts\.py|build_cache\.py'
 
 
 def work_ps():
@@ -237,43 +187,9 @@ def work_ps():
 
 
 def resources(ps):
-    """{resource: what of it is free ('' = none)}"""
-    free = {'person': ''}
-    free['halo'] = '' if re.search(HALO_BUSY, ps) else 'the Halo'
-    phones, held = [], set()
-    procs = [x for x in sh('ps -axo pid=,command=').splitlines()
-             if 'logcat' not in x and 'fork-server' not in x and 'turn-end.py' not in x]
-    # (a script that takes the phone by its short name holds it too: "draw-phone.sh razr 6" never names the serial, and the
-    # idle check read the Razr free mid-drawing, 2026-12-10; a file watch (tail) naming a phone's log folder does not hold it)
-    named = [x for x in procs if not re.search(r'\btail\b', x)]
-    for l in sh('adb devices -l').splitlines()[1:]:
-        f = l.split()
-        if len(f) < 2 or f[1] != 'device': continue
-        model = next((x[6:] for x in f if x.startswith('model:')), f[0])
-        name = {'SM_F916U1': 'Fold2', 'motorola_razr_plus_2023': 'Razr'}.get(model, model)
-        # (nor a script named for the phone: h1-razr.sh held the Razr between probes and the check read it free, 2026-12-10)
-    # (a log capture does not hold a phone; anything else naming its serial does: a gate, an install, a flutter run)
-        # (EVERY process here, the session's own shells too: an inline adb command holds a phone as much as a script does)
-        # (and a phone whose .train/phones/<serial>/pid is a live process: pa18-fold2.sh held the Fold2 that way, its command
-        # line naming no phone, 2026-12-11; the cycle's own runs skip a phone held so)
-        try: hp = int(open(f'{PUB}/AndroidCrew/.train/phones/{re.sub(r"[^A-Za-z0-9]", "_", f[0])}/pid').read().strip() or 0)
-        except (OSError, ValueError): hp = 0
-        if hp:
-            try: os.kill(hp, 0); held.add(name); continue
-            except OSError: pass
-        if any(f[0] in x for x in procs) or any(re.search(rf'\.sh {re.escape(name)}\b|[-_/]{re.escape(name)}\.sh\b', x, re.I) for x in named):
-            held.add(name); continue
-        if name not in phones: phones.append(name)
-    # (ONE PHONE, TWO LISTINGS: a phone on USB (its serial) and on Wi-Fi (its address:port) is one phone; held under either is
-    # held. pa20 held it by its Wi-Fi serial and the USB listing read it free, 2026-12-11)
-    free['phone'] = ', '.join(x for x in phones if x not in held)
-    try:
-        if REPO_WB not in sys.path: sys.path.insert(0, REPO_WB)
-        import plans as _p
-        # (DURABILITY 2026-12-16: the Mac read free on CPU load alone while it paged at 13 GB swap; free now also means mac_guard is clean)
-        free['mac'] = 'the Mac' if os.getloadavg()[0] < 0.75 * (os.cpu_count() or 8) and not _p.mac_guard() else ''
-    except OSError: free['mac'] = 'the Mac'
-    return free
+    """{resource: what of it is free ('' = none)}: the project's machines; the person is never free here"""
+    f = _pj('resources')
+    return f(T, ps) if f else {'person': ''}
 
 
 # ---- (6), REWORKED: (a) EVERY step is checked, not one a plan: a plan with one step running could leave another idle beside
@@ -288,8 +204,12 @@ def resources(ps):
 # it holds the turn as an idle machine does; and the turn is held again, past stop_hook_active, while the ledgers keep moving
 # (see progressed()): a stop the ledgers did not move since the last hold is let through, so the bound is "nothing new", not a count.
 ACTIVE = ('running', 'confirmed')
-PRIORITY = ('training-optimization', 'production-readiness-android', 'production-readiness-ipad')   # (where two plans want one machine;
-# others after, by name. Was correctness/speed/magic, all three gone by 2026-12-11, so every live plan fell to name order)
+PRIORITY = tuple(_pj('PRIORITY') or ())   # (where two plans want one machine; others after, by name)
+RESOURCES = tuple(_pj('RESOURCES') or ('person',))
+MULTI = tuple(_pj('MULTI') or ())     # (a resource with several of itself: a step takes one, the one its words name if free)
+SHARED = tuple(_pj('SHARED') or ())   # (a resource a running step does not take whole)
+LABELS = _pj('LABELS') or {}
+ON = '|'.join(RESOURCES)
 QUIET_MIN = 20
 
 
@@ -352,13 +272,12 @@ def ledger_view(ps):
     rank = lambda L: (PRIORITY.index(L.get('plan')) if L.get('plan') in PRIORITY else len(PRIORITY), L.get('plan') or '')
     Ls.sort(key=rank)
     f = resources(ps)
-    pool = {'halo': bool(f['halo']), 'phone': [x.strip() for x in f['phone'].split(',') if x.strip()], 'mac': bool(f['mac'])}
+    pool = {r: ([x.strip() for x in (f.get(r) or '').split(',') if x.strip()] if r in MULTI else bool(f.get(r)))
+            for r in RESOURCES if r != 'person'}
     has = lambda r: bool(pool.get(r)) if r != 'person' else False
     def claim(needs):
         for r in needs or []:
-            if r == 'halo': pool['halo'] = False
-            elif r == 'phone': pool['phone'] = []   # (a step's "phone" is not told which: it is taken whole, as a cycle takes them)
-            elif r == 'mac': pool['mac'] = False
+            if r in pool: pool[r] = [] if r in MULTI else False   # (a step's MULTI resource is not told which: taken whole)
     views = []
     for L in Ls:   # (first, what runs holds what it needs, whatever its plan's rank)
         v = {'plan': L.get('plan'), 'driven': [], 'stalled': [], 'nolog': [], 'idle': [], 'waits': [], 'noneeds': False, 'dead': [], 'busy': set()}
@@ -370,7 +289,7 @@ def ledger_view(ps):
             if k in ('driven', 'nolog', 'stalled'):
                 (v['driven'] if k != 'stalled' else v['stalled']).append(st['id'] if k != 'stalled' else (st['id'], why))
                 if k == 'nolog': v['nolog'].append(st['id'])
-                if st.get('needs'): claim([r for r in st['needs'] if r not in ('mac', 'phone')])   # (a phone it holds is not free already)
+                if st.get('needs'): claim([r for r in st['needs'] if r not in SHARED + MULTI])   # (one it holds is not free already)
         views.append(v)
     for L, v in zip(Ls, views):   # (then each workable step, in rank, takes what is free)
         steps = L.get('steps') or []
@@ -381,10 +300,11 @@ def ledger_view(ps):
             if all(has(r) for r in st['needs']):
                 # (ONE phone per step, the one its words name if free (pa20 "Razr voice notes"), else the first: the pool was taken
                 # whole, so pa18 on the Fold2 left the Razr idle beside three pending phone steps, 2026-12-11)
-                ph = next((x for x in pool['phone'] if re.search(rf'\b{re.escape(x)}\b', st.get('step', ''), re.I)), pool['phone'][0] if pool['phone'] else '')
-                v['idle'].append((st, ' + '.join(('the ' + ph) if r == 'phone' else ('the Halo' if r == 'halo' else 'the Mac') for r in st['needs']) + ' free'))
-                claim([r for r in st['needs'] if r != 'phone'])
-                if 'phone' in st['needs']: pool['phone'] = [x for x in pool['phone'] if x != ph]
+                pick = {r: next((x for x in pool[r] if re.search(rf'\b{re.escape(x)}\b', st.get('step', ''), re.I)), pool[r][0] if pool[r] else '')
+                        for r in st['needs'] if r in MULTI}
+                v['idle'].append((st, ' + '.join(('the ' + pick[r]) if r in MULTI else LABELS.get(r, 'the ' + r) for r in st['needs']) + ' free'))
+                claim([r for r in st['needs'] if r not in MULTI])
+                for r, x in pick.items(): pool[r] = [y for y in pool[r] if y != x]
         # (the plan's own next step that needs no machine and no person: the consultant's work, by Next first, then in order)
         v['agent'] = next((st for st in sorted(steps, key=lambda x: not (nx and x['id'].lower() == nx.group(1).lower()))
                            if st.get('status') in ('pending', 'running') and st['id'] not in busy and not st.get('needs')), None)
@@ -397,9 +317,9 @@ def ledger_view(ps):
             on = st.get('waits')
             if not on:
                 v['waits'].append(f"{n}: step {st['id']} is waiting with nothing the check can test: plans.py wait {n} {st['id']} "
-                                  f"<halo|phone|mac|person|plan:step|plan:name> '<why>'"); continue
+                                  f"<{ON}|plan:step|plan:name> '<why>'"); continue
             for x in on:
-                if x in ('halo', 'phone', 'mac') and has(x):
+                if x in pool and has(x):
                     v['waits'].append(f"{n}: step {st['id']} waits on {x}, which is free now: start it, or wait on what really holds it")
                 elif x == 'person' and st.get('asked', 0) < st.get('at', 0):
                     v['waits'].append(f"{n}: step {st['id']} waits on the person and was not asked since it changed: put it to them "
@@ -441,7 +361,7 @@ def idle_problems(view):
                        f"{n} {i} <regex> --log <log> --quiet <min>")
         for i, k, why in v.get('dead', []):
             out.append(f"{n}: step {i} is running in its ledger but {why}: " + ("record it: plans.py set " + n + " " + i + " done|failed \"<what it showed>\", or, where a later stage holds the step "
-                        "(its check passed, its landing waits): plans.py wait " + n + " " + i + " <halo|phone|mac|person|<plan>:<step>|plan:<plan>> "
+                        "(its check passed, its landing waits): plans.py wait " + n + " " + i + " <" + ON + "|<plan>:<step>|plan:<plan>> "
                         "\"<why>\" --next \"<what is next>\" (one command: it writes the Status entry and the Next line too)"
                        if k != 'gone' else "if it runs under another name, fix the watch (plans.py watch " + n + " " + i + " <regex matching its process> --log <log>); if it ended, set its status"))
         for i in v['nolog']:
@@ -450,7 +370,7 @@ def idle_problems(view):
         a = v.get('agent')
         if a and handed_off(a['id']): a = None
         if a: out.append(f"{n}: step {a['id']} is your own work, workable now ({a['step'][:60]}): work it, or say what holds it "
-                         f"(plans.py needs {n} {a['id']} <halo|phone|mac|person>, or plans.py wait {n} {a['id']} <on> '<why>')")
+                         f"(plans.py needs {n} {a['id']} <{ON}>, or plans.py wait {n} {a['id']} <on> '<why>')")
         if v['noneeds']: out.append(f"{n}: nothing of it is running and no step says what it needs or waits on: plans.py needs/wait")
     return out
 
@@ -648,14 +568,13 @@ def held(hook):
     except OSError: pass
 
 
-# (16) SWAP SAFETY (the person, 2026-12-16): the Mac paging or more than three model servers up holds the turn: stop or share servers
+# (16) THE PROJECT'S GUARD (the person, 2026-12-16, swap safety on the Mac): a guard that refuses holds the turn; and HYGIENE: what
+# the project counts as left behind with no step owning it (a model server, a file on a phone or a remote box) holds it too
 def swap_problems():
-    if REPO_WB not in sys.path: sys.path.insert(0, REPO_WB)
-    import plans
-    g = plans.mac_guard()
-    out = [f"SWAP SAFETY: {g}: stop or share model servers now (parallel arms share one engine; python3 .workbench/halo/halo.py status)"] if g else []
-    # (HYGIENE, the person 2026-12-16: a model server no running step owns is left behind: stop it, or say which step owns it)
-    return out + ['HYGIENE: ' + o for o in plans.orphans() + plans.phone_orphans() + plans.halo_orphans()]
+    p = plans()
+    g = p.guard()
+    out = [_pj('GUARD_TURN', '{g}').format(g=g)] if g else []
+    return out + ['HYGIENE: ' + o for o in p.orphans()]
 
 
 # (11) THE PLAN'S OWN STATE SAYS WHAT ITS STEPS SAY: a plan with a step running is running; a running or confirmed plan whose every step is done or
@@ -686,26 +605,22 @@ def wake_problems(view):
             "quiet, or after 50 min)"]
 
 
-# (13) THE PLANS ARE TRACKED: a PLAN-*.md written in Public/.workbench is not in the repo until adopted (plans.py adopt), and every change to the plan
+# (13) THE PLANS ARE TRACKED: where the plan files live in a repository (plans/ links there), a PLAN-*.md written in the plans folder is not in the repo until adopted (plans.py adopt), and every change to the plan
 # files (workbench/PLAN-*.md, done/, plans/*.json) is committed in the main checkout at the turn's end, those paths only, never
 # during a merge (landing) or while git holds its lock. A record of state, as the board's own sync is: not work, so no branch.
 def track_problems():
     out = []
+    if os.path.realpath(HOME) == os.path.realpath(WB): return out   # (the plan files live in the plans folder itself: nothing to adopt)
     for f in sorted(glob.glob(f'{WB}/PLAN-*.md')):
-        if not os.path.islink(f): out.append(f"{os.path.basename(f)} is in Public/.workbench, not the repo: python3 .workbench/plans.py adopt {os.path.basename(f)}")
+        if not os.path.islink(f): out.append(f"{os.path.basename(f)} is in {os.path.basename(PUB)}/{os.path.basename(WB)}, not the repo: python3 .workbench/plans.py adopt {os.path.basename(f)}")
     return out
 
 
-# (14) HYGIENE AT EVERY TURN END (h18): what a turn itself leaves behind in a repository under Public/: a stash, a branch already
-# in main, an untracked file that is junk by its name. hygiene.py's leftovers slice, git reads only (under a second); in a clone
-# without the workspace there is no hygiene.py and nothing is asked. Backup refs and branches on GitHub are the person's: the
-# Hygiene tab shows them, a turn is not held for them
+# (14) LEFT BEHIND AT EVERY TURN END: what a turn itself leaves behind, as the project's leftovers() counts it (a stash, a branch
+# already landed, a junk file); none without a project file
 def hygiene_problems():
-    hy = os.path.join(WB, 'hygiene.py')
-    if not os.path.isfile(hy): return []
-    try: items = json.loads(sh(f'python3 "{hy}" leftovers --turn --json') or '[]')
-    except ValueError: return []
-    return [f"left behind: {i['title']} ({i['detail'][:80]})" + (f": {i['fix'][:120]}" if i.get('fix') else '') for i in items[:6]]
+    f = _pj('leftovers')
+    return f(T) if f else []
 
 
 def commit_plans():

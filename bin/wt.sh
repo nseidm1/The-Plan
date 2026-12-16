@@ -1,16 +1,16 @@
 #!/bin/bash
-# wt.sh - WORK ON A BRANCH IN A WORKTREE OF ITS OWN, AND LAND IT BY MERGING. It replaces snap.py + commit.sh for new work: the
-# consultant commits on the branch itself and lands it on the local working branch; nothing is ever pushed here.
-#   bash wt.sh new  <repo> <name> [<base>]   a branch work/<name> cut from the working branch (or from the commit <base>: a
-#                                        training cycle's change is cut from the commit the cycle began at), in Public/.worktrees/<name>/<repo>
+# wt.sh - WORK ON A BRANCH IN A WORKTREE OF ITS OWN, AND LAND IT AS ONE COMMIT. The agent commits on the branch itself and lands
+# it on the local working branch; nothing is ever pushed here. <repo> is a repository folder beside the plans folder.
+#   bash wt.sh new  <repo> <name> [<base>]   a branch work/<name> cut from the working branch (or from the commit <base>), in
+#                                        <root>/.worktrees/<name>/<repo>
 #   bash wt.sh path <repo> <name>        where that worktree is
-#   bash wt.sh land <repo> <name> "<title>" [<body file>]   the repo's checks run IN THE WORKTREE, then work/<name> lands as ONE
-#                                        commit on the working branch (squashed), its public title and description; the worktree
-#                                        and branch are then removed. FOR AndroidCrew, ONLY BETWEEN TRAINING PASSES: while a pass
-#                                        runs (rsi.py window: RSI's pass alive, or any `pass.py run`), it is QUEUED, not merged
-#                                        (.train/ks/passes/land-queue.json), says so and exits 0; rsi.py lands the queue in order
-#                                        when the pass ends, before the next starts (or `rsi.py land`). WT_LAND_NOW=1 lands at
-#                                        once regardless (the running pass will stop: its held-out stage sees main move)
+#   bash wt.sh land <repo> <name> "<title>" [<body file>]   the repo's checks (<plans folder>/commits/<repo>/check.sh, where it
+#                                        is) run IN THE WORKTREE, then work/<name> lands as ONE commit on the working branch
+#                                        (squashed), its public title and description (public_text.py checks both); the worktree
+#                                        and branch are then removed. A repository whose project file names a landing window
+#                                        (LAND_WINDOW) lands only when its program says so: while its own long run goes, the
+#                                        landing is QUEUED, says so and exits 0, and the program lands the queue later.
+#                                        WT_LAND_NOW=1 lands at once regardless
 #   bash wt.sh scratch <repo> <name> [<base>]   as new, for a worktree that is NEVER landed (a measurement's baseline, a build to
 #                                        try): recorded as scratch (.worktrees/<name>/.scratch-<repo>: the commit it was cut from),
 #                                        so prune can take it back; land refuses it
@@ -21,13 +21,11 @@
 #   bash wt.sh prune [<repo>]            every SCRATCH worktree with no commit and no change of its own removed with its branch,
 #                                        saying what each freed (du); a scratch one that has either is kept, saying why, and a
 #                                        worktree not made by scratch is never looked at
-# WHY A WORKTREE AND NOT A BRANCH IN THE MAIN CHECKOUT: the training loop runs in the main checkout and rewrites files there
-# all the time, and two loops shared one tree (cycle 7 stopped at "the chain moved"; snap.py's numbering had no lock). Each
-# piece of work now has its own tree; the main checkout only ever receives finished merges.
-# WHAT A WORKTREE BORROWS (links, never copies): what git ignores but a build needs and no branch changes - the engine
-# libraries, the model and knowledge packs, the signing keys, the native sources and their builds (commits/<repo>/LINKS.txt,
-# one path a line). A build in the worktree is then warm, and the install's engine-of-the-source check still holds while the
-# branch leaves native/ alone. A branch that DOES change native/ must not build through the links: it says so and stops.
+# WHY A WORKTREE AND NOT A BRANCH IN THE MAIN CHECKOUT: long runs work in the main checkout and rewrite files there, and two
+# pieces of work sharing one tree stop each other. Each piece of work has its own tree; the main checkout only ever receives
+# finished landings.
+# WHAT A WORKTREE BORROWS (links, never copies): what git ignores but a build needs and no branch changes - libraries, model
+# files, signing keys, builds (<plans folder>/commits/<repo>/LINKS.txt, one path a line). A build in the worktree is then warm.
 set -euo pipefail
 # (WHERE THINGS ARE: SELF is this script's own folder, through any link to it (plans.py and public_text.py are beside it);
 # HERE is the plans folder, PLANS_DIR, else .workbench in the folder the repositories sit in; PUB is that folder)
@@ -43,10 +41,9 @@ usage() { echo "bash wt.sh new|scratch|path|land|drop <repo> <name>   |   bash w
 if [ "$what" != prune ] || [ -n "$repo" ]; then [ -n "$repo" ] && [ -d "$PUB/$repo/.git" ] || usage; fi
 MAIN="$PUB/$repo"
 base="$([ -n "$repo" ] && git -C "$MAIN" symbolic-ref --short HEAD || true)"
-# (THE WORKTREE SITS AS THE CLONE DOES, Public/<repo>, one level down: .worktrees/<name>/<repo>, with .workbench linked beside it.
-# The repo's tools find themselves as "Public/AndroidCrew" and the workbench as "Public/.workbench", four folders up from where
-# they are; so laid out, every one of them resolves inside the worktree unchanged. Found by the first landing: the checks'
-# behind_test.py could not import the training modules from .worktrees/<repo>/<name>.)
+# (THE WORKTREE SITS AS THE CLONE DOES, <root>/<repo>, one level down: .worktrees/<name>/<repo>, with the plans folder linked
+# beside it as .workbench. A repository's tools that find themselves and the plans folder by walking up from where they are
+# then resolve inside the worktree unchanged.)
 dir="$PUB/.worktrees/$name/$repo"
 br="work/$name"
 links="$HERE/commits/$repo/LINKS.txt"
@@ -64,7 +61,7 @@ case "$what" in
     [ -e "$dir" ] && { echo "Already there: $dir" >&2; exit 1; }
     mkdir -p "$(dirname "$dir")"
     git -C "$MAIN" worktree add -q -b "$br" "$dir" "${at:-$base}"
-    [ -L "$PUB/.worktrees/$name/.workbench" ] || ln -s "$PUB/.workbench" "$PUB/.worktrees/$name/.workbench"
+    [ -L "$PUB/.worktrees/$name/.workbench" ] || ln -s "$HERE" "$PUB/.worktrees/$name/.workbench"
     if [ "$what" = scratch ]; then
       printf 'repo=%s\nbase=%s\nat=%s\n' "$repo" "$(git -C "$dir" rev-parse HEAD)" "$(date +%s)" > "$mark"
     fi
@@ -137,23 +134,23 @@ case "$what" in
       echo "Refusing: $dir has changes not committed on $br:" >&2; git -C "$dir" status --short >&2; exit 1; }
     ahead="$(git -C "$MAIN" rev-list --count "$base..$br")"
     [ "$ahead" -gt 0 ] || { echo "Nothing to land: $br has no commit ahead of $base." >&2; exit 1; }
-    if git -C "$MAIN" diff --name-only "$base...$br" | grep -q '^native/'; then
-      echo "Note: $br changes native/: the engine was built through links to the main checkout's builds; rebuild after landing." >&2
-    fi
-    # (THE LANDING WINDOW, AndroidCrew only, 2026-12-14: a landing mid-pass stops the pass (the held-out stage stops the run when
-    # the app's code key moves under a play) or changes a later stage's scripts under it. So rsi.py window is asked first: a pass
-    # running, or another landing holding the window, QUEUES this one (exit 3), and the pass's end lands it; queued behind
-    # others with no pass running (exit 4), they are landed in order now. Exit 0: this landing holds the window, so no pass
-    # starts until it exits, landed or not (the trap gives it back). WT_LAND_HELD: rsi.py is landing its queue and holds the
-    # window itself. WT_LAND_NOW=1: skipped, for a person who knows.)
-    rsi="$MAIN/tool/training/ks/rsi.py"
-    if [ "$repo" = AndroidCrew ] && [ -f "$rsi" ] && [ -z "${WT_LAND_HELD:-}" ] && [ "${WT_LAND_NOW:-}" != 1 ]; then
+    # (what the project file says of the paths the branch changes, e.g. a build made through links that wants rebuilding)
+    git -C "$MAIN" diff --name-only "$base...$br" | python3 "$SELF/projectfile.py" land-notes "$repo" "$br" "$base" >&2 || true
+    # (THE LANDING WINDOW, 2026-12-14, for a repository whose project file names a window program (LAND_WINDOW): a landing
+    # while that repository's own long run goes (a training pass, say) would stop the run or change its scripts under it. So
+    # the program is asked first: "<program> window <repo> <name> <title> <body> --pid <pid> --wt <wt.sh>". Exit 3: something
+    # runs or another landing holds the window, so this one is QUEUED, and the program lands it later; exit 4: queued behind
+    # others with nothing running, so the program lands the queue now ("<program> land"). Exit 0: this landing holds the
+    # window until it exits, landed or not (the trap gives it back: "<program> release --pid <pid>"). WT_LAND_HELD: the program
+    # is landing its queue and holds the window itself. WT_LAND_NOW=1: skipped, for a person who knows.)
+    rsi="$(python3 "$SELF/projectfile.py" land-window "$repo" 2> /dev/null || true)"
+    if [ -n "$rsi" ] && [ -f "$rsi" ] && [ -z "${WT_LAND_HELD:-}" ] && [ "${WT_LAND_NOW:-}" != 1 ]; then
       wcode=0; wline="$(python3 "$rsi" window "$repo" "$name" "${4:-}" "${5:-}" --pid $$ --wt "$HERE/wt.sh" 2>&1)" || wcode=$?
       case "$wcode" in
         0) echo "$wline"; trap 'python3 "$rsi" release --pid '"$$"' > /dev/null 2>&1 || true' EXIT ;;
         3) echo "$wline"; exit 0 ;;
         4) echo "$wline"; exec python3 "$rsi" land ;;
-        *) echo "$wline" >&2; echo "Refusing: the landing window could not be read (rsi.py window, exit $wcode); nothing landed. WT_LAND_NOW=1 lands regardless." >&2; exit 1 ;;
+        *) echo "$wline" >&2; echo "Refusing: the landing window could not be read ($rsi window, exit $wcode); nothing landed. WT_LAND_NOW=1 lands regardless." >&2; exit 1 ;;
       esac
     fi
     # (the same checks a snapshot had to pass, on the branch's own tree)
@@ -190,7 +187,7 @@ case "$what" in
     { echo "$title"; echo
       if [ -n "${5:-}" ] && [ -s "$5" ]; then cat "$5"
       else git -C "$MAIN" log --reverse --format='- %s' "$base..$br" | sed -E 's/^- WIP: /- /'; fi; } > "$msg"
-    pt="$SELF/public_text.py"; [ -f "$pt" ] || pt="$PUB/AndroidCrew/workbench/public_text.py"
+    pt="$SELF/public_text.py"
     if [ ! -f "$pt" ]; then echo "(public text check skipped: no $pt here)" >&2
     elif ! python3 "$pt" message "$msg" >&2; then
       put_back; rm -f "$msg"

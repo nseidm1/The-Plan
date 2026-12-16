@@ -5,9 +5,9 @@
 #   - the plan has no "Confirmed:" line with the person's words (the loop never starts on an unconfirmed plan);
 #   - a repository named on its "Repos:" line has a main checkout that is not clean: a tracked file modified, or a file untracked
 #     that is not on its "Known untracked:" line, or a tracked file changed that is not on its "Known changed:" line (work is
-#     made in worktrees; main only receives merges; a known entry is a file the person keeps as it is, the D6 patch for one);
+#     made in worktrees; main only receives merges; a known entry is a file the person keeps as it is, a patch they hold for one);
 #   - a main checkout is mid-merge;
-#   - a worktree under Public/.worktrees is left over: no branch work/<its name>, or nothing ahead of main and not in progress
+#   - a worktree under <root>/.worktrees is left over: no branch work/<its name>, or nothing ahead of main and not in progress
 #     (wt.sh list names the open ones);
 #   - the handoff (.claude/HANDOFF.md, else .workbench/HANDOFF.md) is older than the newest landing on a named repository.
 # Prints "PLAN CHECK <name>: clean" and exits 0 where nothing is found.

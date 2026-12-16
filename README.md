@@ -112,6 +112,14 @@ for f in plans.py turn-end.py wt.sh plan-check.sh; do ln -s ../The-Plan/bin/$f .
 or call `The-Plan/bin/turn-end.py` directly. Run `python3 .workbench/turn-end.py --stale` by hand to see what it would
 hold a turn for, and `--line` for its one-line state.
 
+## Your project's own parts
+
+The core knows nothing of any one project. What only yours has — a remote machine steps run on, phones, a guard that stops
+new work on a machine short of memory, model servers, processes worth naming at the end of a turn, a landing window — goes
+in a project file, `.workbench/plan_project.py` (or `PLANS_PROJECT=<file>`), which the tools load when it is there. Without
+one, those features are off. [docs/PROJECT.md](docs/PROJECT.md) lists every name the tools read, and
+[examples/plan_project.py](examples/plan_project.py) is one to start from. Keep yours with your project, not here.
+
 ## Commit hygiene
 
 Every commit title and message here is checked by `bin/public_text.py`: a plain title that says what changed, no
@@ -131,5 +139,6 @@ message check on every landing.
 bash test/check.sh
 ```
 
-runs the parse checks, prettier, `test/smoke_test.sh` (every plan command against a temporary plans folder) and
+runs the parse checks, prettier, `test/smoke_test.sh` (every plan command against a temporary plans folder),
+`test/project_test.sh` (a project file extends the core, and the core stands without one) and
 `test/hygiene_test.sh` (the hooks and `wt.sh land` refuse a bad message and accept a good one).

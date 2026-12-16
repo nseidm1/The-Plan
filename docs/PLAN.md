@@ -1,7 +1,7 @@
-# The Plan workflow (the consultant's standing way of working)
+# The Plan workflow (the agent's standing way of working)
 
-Working as the Consultant, there is always a Plan, discussed until the person confirms it is ready; its steps are
-broken into stages, a loop executes them end to end, and hygiene is part of every plan. The standing command is `plan` (Public/README.md).
+There is always a Plan, discussed until the person directing the work (the console) confirms it is ready; its steps are
+broken into stages, a loop executes them end to end, and hygiene is part of every plan.
 
 Every piece of work bigger than a handful of edits goes through four phases, in order. A phase is never skipped, and the loop
 never starts on a plan the person has not confirmed.
@@ -34,8 +34,8 @@ undoes itself, while `plan-check.sh` finds anything to put right, and prints it;
 the same way, and refuses a draft outright. So no plan reads confirmed or running that the loop would refuse at its first step.
 What the person keeps as it is in a main checkout (a patch they hold, a file someone else is working on) goes on the plan's
 `Known changed:` / `Known untracked:` lines, through `confirm`'s options, with the person's say-so: never cleaned up to pass.
-(Found on PLAN-mac-desktop: written and set running by hand, it had no Repos line and its repository's main checkout was not
-clean, so the loop could not have started on it.)
+(Found on a plan written and set running by hand: it had no Repos line and its repository's main checkout was not clean, so
+the loop could not have started on it.)
 
 `plan-check.sh` refuses a plan with no `Confirmed:` line, and so the loop does too.
 
@@ -43,7 +43,7 @@ clean, so the loop could not have started on it.)
 
 The loop prompt has a fixed shape (fill in the plan's name, repository and stop condition):
 
-    /loop Execute Public/.workbench/PLAN-<name>.md end to end for <repo>: run bash .workbench/plan-check.sh <name> first;
+    /loop Execute .workbench/PLAN-<name>.md end to end for <repo>: run bash .workbench/plan-check.sh <name> first;
     check each track and take one step of it; then build the next unbuilt item in plan order (one item per iteration) on its
     own branch in its own worktree (bash .workbench/wt.sh new <repo> <name>-<n>-<slug>), test it (the item's Checked by),
     check it on the device where it has one, commit on the branch, land it with bash .workbench/wt.sh land (never push),
@@ -67,15 +67,15 @@ report what was built, what was measured, and what is still unmeasured. The plan
   drafted in the scratchpad or in the main checkout, then moved: found 2026-12-09, a file written into the main checkout by
   mistake and another drafted in the scratchpad.
 - **The main checkout only ever receives merges** (`wt.sh land`: the checks in the worktree, then a --no-ff merge; a merge
-  that conflicts is undone). The consultant commits; it never pushes.
+  that conflicts is undone). The agent commits; it never pushes.
 - **The scratchpad holds logs, screenshots and probes only**, never a piece of the product.
 - **A process is stopped by its exact id or task id, never by name**: found 2026-12-09, a `pkill -f "flutter test"` that
   could have stopped another session's run.
 - **Files the person may be using** (their phone's text box, their own folders) are left as they were found: what a check
   types or changes, it takes back.
-- **AndroidCrew device QA: the Razr is primary, the Fold7 if available**. A plan takes a phone's
-  hold before it installs or drives it (`.train/phones/<serial>/pid, run, what`, as a training play does; ui_check.py hold()),
-  waits while a play holds it, and lets go when done: so plan work and ongoing training run side by side, neither over the other.
+- **A shared device is held before it is used**: a plan takes a phone's or a machine's hold before it installs on or drives
+  it, waits while other work holds it, and lets go when done, so plan work and the project's own long runs go side by side.
+  The project says how a hold is taken (its project file: docs/PROJECT.md).
 - **plan-check.sh at the start and end of every iteration**, and the loop stops on a refusal: the main checkout of each
   repository named is clean (nothing modified, nothing untracked beyond its known list), no worktree is left over that no
   item names, the plan is confirmed, and the handoff is newer than the last landing.
