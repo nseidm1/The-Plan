@@ -1,0 +1,62 @@
+{
+  "plan": "mobile-app",
+  "num": 6,
+  "file": "done/PLAN-mobile-app.md",
+  "state": "shelved",
+  "next": "",
+  "steps": [
+    {
+      "id": "1",
+      "step": "Sketch the three main screens",
+      "status": "done",
+      "note": "",
+      "commit": "22bb33cc44",
+      "group": "Design",
+      "at": 1796540000
+    },
+    {
+      "id": "2",
+      "step": "Pick a framework",
+      "status": "done",
+      "note": "",
+      "commit": "",
+      "group": "Design",
+      "at": 1796580000
+    },
+    {
+      "id": "3",
+      "step": "Build the sign-in flow",
+      "status": "pending",
+      "note": "",
+      "commit": "",
+      "group": "Build",
+      "at": 1796620000
+    },
+    {
+      "id": "4",
+      "step": "Build the plan list",
+      "status": "pending",
+      "note": "",
+      "commit": "",
+      "group": "Build",
+      "at": 1796660000
+    }
+  ],
+  "updated": 1796700000,
+  "title": "Mobile companion app",
+  "body": "Confirmed: 2026-11-20, the product owner approved a first sketch of a mobile view\n\n## Direction\n\nA phone view of the plans.\n",
+  "log": [
+    {
+      "t": "Plan confirmed",
+      "text": "Start with sketches.",
+      "at": 1796100000
+    },
+    {
+      "t": "Shelved",
+      "text": "The web page already works on a phone.",
+      "at": 1796700000
+    }
+  ],
+  "outcome": "The web page already works well on a phone, so no app for now",
+  "finished_at": 1796700000
+}

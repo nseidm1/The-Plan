@@ -18,4 +18,5 @@ shot() {   # shot <file> <size> <url hash>
 }
 shot overview.png 900,680 ""
 shot every-step.png 900,1250 "#open=onboarding"
+shot finished.png 900,930 "#open=#gone"
 ls -l "$T/docs/images"

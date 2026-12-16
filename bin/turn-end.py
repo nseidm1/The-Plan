@@ -620,8 +620,9 @@ def state_problems():
         run = [s['id'] for s in steps if s.get('status') == 'running']
         if run and st != 'running':
             out.append(f"plan {n} is {st} while step(s) {', '.join(run)} run: plans.py state {n} running")
-        if all(s.get('status') in ('done', 'dropped') for s in steps) and st in ('running', 'confirmed'):
-            out.append(f"plan {n}: every step is done or dropped: plans.py state {n} done, and say so")
+        if all(s.get('status') in ('done', 'dropped') for s in steps) and st in ('running', 'confirmed', 'paused'):
+            t = ' '.join(str(L.get('title') or n).replace('"', "'").replace('$', '').replace('`', '').split())[:120]
+            out.append(f"plan {n}: every step is done or dropped, ready to close: plans.py state {n} done \"{t}: complete\" (or shelved, with what came of it; the outcome is one line)")
     return out
 
 

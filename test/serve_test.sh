@@ -22,12 +22,17 @@ port = s.server_address[1]; threading.Thread(target=s.serve_forever, daemon=True
 get = lambda p: urllib.request.urlopen(f'http://127.0.0.1:{port}{p}')
 d = json.load(get('/api/plans'))
 ps = {p['plan']: p for p in d['plans']}
-check('the endpoint returns the 3 plans', sorted(ps) == ['docs-site', 'migrate-db', 'onboarding'] and 'now' in d and 'at' in d)
+check('the endpoint returns the 6 plans', sorted(ps) == ['docs-site', 'migrate-db', 'mobile-app', 'onboarding', 'release-notes', 'retire-cron'] and 'now' in d and 'at' in d)
 check('onboarding counts', ps['onboarding']['count'] == {'pending': 4, 'running': 1, 'waiting': 1, 'blocked': 0, 'done': 5, 'dropped': 1} and ps['onboarding']['state'] == 'running')
 check('migrate-db counts', ps['migrate-db']['count']['done'] == 6 and ps['migrate-db']['count']['waiting'] == 1 and ps['migrate-db']['state'] == 'paused')
 check('docs-site counts', ps['docs-site']['count']['done'] == 6 and ps['docs-site']['state'] == 'done')
-check('order: running, paused, done', [p['plan'] for p in d['plans']] == ['onboarding', 'migrate-db', 'docs-site'])
-for path, word in (('/', '<title>Plans'), ('/app.js', 'api/plans'), ('/style.css', '.pl-card')):
+check('order: running, ready to close, paused, then closed newest first', [p['plan'] for p in d['plans']] == ['onboarding', 'release-notes', 'migrate-db', 'retire-cron', 'mobile-app', 'docs-site'])
+check('release-notes is ready to close, the others not', ps['release-notes']['ready_to_close'] and not any(p['ready_to_close'] for p in d['plans'] if p['plan'] != 'release-notes'))
+rows = [p for p in d['plans'] if p['state'] in ('done', 'shelved')]
+check('compact rows have outcome, finished_at, counts', len(rows) == 3 and all(p['outcome'] and p['finished_at'] and p['count']['done'] for p in rows)
+      and [p['finished_at'] for p in rows] == sorted((p['finished_at'] for p in rows), reverse=True) and ps['mobile-app']['state'] == 'shelved')
+check('an open plan has no outcome or finish time', ps['onboarding']['outcome'] == '' and ps['onboarding']['finished_at'] is None)
+for path, word in (('/', '<title>Plans'), ('/app.js', 'api/plans'), ('/style.css', '.pl-card'), ('/app.js', 'ready to close'), ('/app.js', 'pl-row')):
     r = get(path); check(f'serves {path}', r.status == 200 and word in r.read().decode())
 try: get('/../bin/serve.py'); check('no path escape', False)
 except urllib.error.HTTPError as e: check('no path escape', e.code == 404)

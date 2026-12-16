@@ -20,6 +20,12 @@ Steps are grouped by stage, each with its status, a note, and the commit that fi
 
 ![One plan opened: its steps by stage, done, running, waiting, pending and dropped](docs/images/every-step.png)
 
+## Finished plans fold away
+
+![The fold of finished plans open: one row each with Done or Shelved, the finish date, steps done and the outcome](docs/images/finished.png)
+
+Finished plans fold into one row each, with how they ended. A plan whose steps are all done says so and waits to be closed.
+
 ## Try it
 
 ```bash

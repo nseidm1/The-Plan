@@ -235,6 +235,47 @@ p {
   text-decoration: line-through;
   color: var(--dim);
 }
-.pl-gone > .pl-card {
-  opacity: 0.75;
+.pl-card.ready {
+  border-color: var(--gilt);
+}
+.pl-card.held .say,
+.pl-card.held .hint {
+  margin: 4px 0 0;
+}
+.pl-row {
+  border-top: 1px solid var(--line, rgba(128, 128, 128, 0.25));
+}
+.pl-row > summary {
+  display: grid;
+  grid-template-columns: 2.2em minmax(8em, 1.2fr) auto 6.5em 4.5em minmax(8em, 2fr);
+  gap: 10px;
+  align-items: center;
+  padding: 7px 4px;
+  cursor: pointer;
+  font-size: 13px;
+}
+.pl-row .num,
+.pl-row .when,
+.pl-row .k {
+  color: var(--dim);
+  white-space: nowrap;
+}
+.pl-row .out {
+  color: var(--dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pl-row > .pl-card {
+  margin: 4px 0 10px;
+}
+@media (max-width: 640px) {
+  .pl-row > summary {
+    grid-template-columns: 2em 1fr auto;
+  }
+  .pl-row .when,
+  .pl-row .k,
+  .pl-row .out {
+    grid-column: 2 / -1;
+  }
 }

@@ -67,7 +67,13 @@ has 'the Stop hook reads the plans (--stale)' 'demo: |the plans say what is true
 has 'the Stop hook state line' '^STATE: ' python3 "$T/bin/turn-end.py" --line
 has 'the Stop hook form (JSON)' '"systemMessage"' sh -c "echo '{}' | python3 '$T/bin/turn-end.py'"
 check 'rm' P rm demo S2
-check 'state done' P state demo done
+has 'the Stop hook names a plan ready to close, with the command' 'plan demo: every step is done.*ready to close: plans.py state demo done "A demo plan: complete"' python3 "$T/bin/turn-end.py" --stale
+refuse 'done needs an outcome' P state demo done
+refuse 'shelved needs an outcome' P state demo shelved
+check 'state done with an outcome' P state demo done 'Shipped; the demo works'
+has 'the export carries outcome and finished_at' '"outcome": ?"Shipped; the demo works".*"finished_at": ?[0-9]' python3 -c "import json,os;print(json.dumps(json.load(open(os.environ['PLANS_DIR']+'/plans.json'))['plans'][0]))"
+check 'state shelved with an outcome' P state demo shelved 'Dropped for now'
+has 'shelved is recorded' '"state": ?"shelved"' cat "$PLANS_DIR/plans.json"
 refuse 'a name that is not a plan name' P show 'Not A Name'
 [ ! -e "$T/plans" ] && [ ! -e "$T/bin/PLAN-demo.md" ] && { n=$((n + 1)); echo "ok   nothing was written beside the tools"; } || { n=$((n + 1)); fail=$((fail + 1)); echo 'FAIL something was written beside the tools'; }
 

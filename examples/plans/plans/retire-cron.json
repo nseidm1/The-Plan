@@ -1,0 +1,53 @@
+{
+  "plan": "retire-cron",
+  "num": 5,
+  "file": "done/PLAN-retire-cron.md",
+  "state": "done",
+  "next": "",
+  "steps": [
+    {
+      "id": "1",
+      "step": "List every cron job on the old host",
+      "status": "done",
+      "note": "14 jobs",
+      "commit": "99ee00ff11",
+      "group": "Move",
+      "at": 1796880000
+    },
+    {
+      "id": "2",
+      "step": "Move each job to the scheduler",
+      "status": "done",
+      "note": "",
+      "commit": "00ff11aa22",
+      "group": "Move",
+      "at": 1796920000
+    },
+    {
+      "id": "3",
+      "step": "Switch the old host off",
+      "status": "done",
+      "note": "",
+      "commit": "11aa22bb33",
+      "group": "Move",
+      "at": 1796960000
+    }
+  ],
+  "updated": 1797000000,
+  "title": "Retire the old cron jobs",
+  "body": "Confirmed: 2026-12-01, ops approved moving every cron job to the scheduler\n\n## Direction\n\nNo job left on the old host.\n",
+  "log": [
+    {
+      "t": "Plan confirmed",
+      "text": "Move all 14 jobs.",
+      "at": 1796400000
+    },
+    {
+      "t": "Plan done",
+      "text": "Old host off.",
+      "at": 1797000000
+    }
+  ],
+  "outcome": "All 14 jobs now run on the scheduler; the old host is off",
+  "finished_at": 1797000000
+}

@@ -38,6 +38,9 @@ A ledger: {"plan": "speed", "file": "PLAN-speed.md", "state": "running", "next":
   python3 plans.py set <name> <id> <status> [note] [--commit SHA]
   python3 plans.py note <name> <id> "<note>"
   python3 plans.py state <name> <state>            confirmed or running only while plan-check.sh passes (else refused)
+  python3 plans.py state <name> done|shelved "<outcome>"   CLOSING IS EXPLICIT: done (it did what it set out to) or shelved (stopped
+                                                    short: held long, or dropped) takes a one-line outcome, REFUSED without one;
+                                                    it records outcome and finished_at on the plan (the export carries both)
   python3 plans.py next <name> "<the next step, in words>"
   python3 plans.py rm <name> <id>
   python3 plans.py asked <name> <id> ["<q>"]          the person was ASKED about a blocked step (AskUserQuestion); the Stop
@@ -302,6 +305,27 @@ def facts(L):
             + (lg[-1]['text'].replace('\n', ' ')[:600] if lg else ''), 'md_next': ''}
 
 
+def ready_to_close(L):
+    """every step done or dropped (and one done), the plan not yet closed: it waits only for plans.py state <plan> done|shelved"""
+    st = [s['status'] for s in L.get('steps') or []]
+    return L.get('state') in ('confirmed', 'running', 'paused') and 'done' in st and all(x in ('done', 'dropped') for x in st)
+
+
+def finished_at(L):
+    """when a closed plan finished: its own finished_at, else (an older ledger) the time of its last log entry, else its last change"""
+    if L.get('state') not in ('done', 'shelved'): return None
+    return L.get('finished_at') or max([e.get('at') or 0 for e in L.get('log') or []] + [0]) or L.get('updated', 0)
+
+
+def export_rank(p):
+    """the dashboard's order: running with a step running, running otherwise (waiting), ready to close, the rest held
+    (confirmed, paused, draft), then done and shelved (newest finished first)"""
+    if p['state'] in ('done', 'shelved'): return (4, -p['finished_at'])
+    if p['ready_to_close']: return (2, -p['updated'])
+    run = p['state'] == 'running'
+    return ((0 if p['count']['running'] else 1) if run else 3, -p['updated'])
+
+
 def export():
     plans = []
     for lp in sorted(glob.glob(os.path.join(LEDGERS, '*.json'))):
@@ -312,9 +336,9 @@ def export():
             'plan': n, 'num': L.get('num'), 'file': L.get('file', ''), 'ledger': True,
             'state': L.get('state', 'draft'), 'next': L.get('next', ''), 'updated': L.get('updated', 0),
             'steps': steps, 'count': count, **facts(L),
+            'ready_to_close': ready_to_close(L), 'outcome': L.get('outcome', ''), 'finished_at': finished_at(L),
         })
-    order = {'running': 0, 'paused': 1, 'confirmed': 2, 'draft': 3, 'done': 4, 'shelved': 5}
-    plans.sort(key=lambda p: (order.get(p['state'], 9), p.get('num') or 1e9))
+    plans.sort(key=lambda p: (export_rank(p), p.get('num') or 1e9))
     tmp = f'{OUT}.{os.getpid()}.tmp'
     json.dump({'at': time.time(), 'plans': plans}, open(tmp, 'w'), ensure_ascii=False)
     os.replace(tmp, OUT)
@@ -898,6 +922,12 @@ def main(a):
             if L['state'] == 'draft': die(f'{a[0]} is a draft: confirm it with plans.py confirm {a[0]} "<the person\'s words>"')
             why = loop_ready(a[0])
             if why: die(f'{a[0]} stays {L["state"]}: not ready for the loop. Put right, then set it again:\n{why}')
+        if a[1] in ('done', 'shelved'):
+            outcome = ' '.join(' '.join(a[2:]).split())
+            if not outcome: die(f'{a[1]} needs a one-line outcome: plans.py state {a[0]} {a[1]} "<what came of it>"')
+            if len(outcome) > 300: die('the outcome is one line: at most 300 characters')
+            L['outcome'] = outcome; L['finished_at'] = time.time()
+        else: L.pop('outcome', None); L.pop('finished_at', None)   # (reopened: it is not finished)
         L['state'] = a[1]
     elif cmd == 'next': L['next'] = a[1]; L['next_at'] = time.time()  # (turn-end.py's (7): a Next older than a step change is stale)
     else: die(__doc__.split('\n\n')[-1])

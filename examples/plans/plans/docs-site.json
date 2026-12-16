@@ -74,5 +74,7 @@
       "text": "Published; the old wiki redirects.",
       "at": 1796550000
     }
-  ]
+  ],
+  "outcome": "Site live, old wiki redirects to it; search works",
+  "finished_at": 1796550000
 }

@@ -7,29 +7,32 @@ richer dashboard: read this JSON, never the ledgers.
 
 ## Top level
 
-| Field   | Type   | Meaning                                                                                               |
-| ------- | ------ | ----------------------------------------------------------------------------------------------------- |
-| `at`    | number | Unix time (seconds) the export was built. A page can warn when it is old.                             |
-| `plans` | array  | One object per plan, sorted by state (running, paused, confirmed, draft, done, shelved), then `num`.  |
-| `now`   | number | Only from `/api/plans`: the server's clock, so "2 h ago" is right even if the browser's clock is not. |
+| Field   | Type   | Meaning                                                                                                           |
+| ------- | ------ | ----------------------------------------------------------------------------------------------------------------- |
+| `at`    | number | Unix time (seconds) the export was built. A page can warn when it is old.                                         |
+| `plans` | array  | One object per plan, sorted: running, ready to close, the rest open, then done and shelved newest finished first. |
+| `now`   | number | Only from `/api/plans`: the server's clock, so "2 h ago" is right even if the browser's clock is not.             |
 
 ## A plan
 
-| Field       | Type    | Meaning                                                                                                         |
-| ----------- | ------- | --------------------------------------------------------------------------------------------------------------- |
-| `plan`      | string  | The plan's name, its key everywhere (`plans.py show <plan>`). Unique.                                           |
-| `num`       | number  | The plan's number, how people refer to it. May be missing on a very old ledger.                                 |
-| `title`     | string  | The plan's title.                                                                                               |
-| `file`      | string  | The plan's Markdown file, relative to the plans folder (`done/PLAN-x.md` once finished).                        |
-| `ledger`    | boolean | Always `true` today: the plan has a step ledger.                                                                |
-| `state`     | string  | One of `draft`, `confirmed`, `running`, `paused`, `done`, `shelved`. `draft` is not yet agreed with the person. |
-| `confirmed` | string  | The "Confirmed:" line from the top of the plan's body (who agreed, when, to what); empty if none.               |
-| `next`      | string  | What happens next, one line. Empty when the plan is done.                                                       |
-| `latest`    | string  | The newest log entry, as `<title> <text>`, flattened to one line and cut at 600 characters.                     |
-| `md_next`   | string  | Kept for old readers; always empty.                                                                             |
-| `updated`   | number  | Unix time of the last change to the ledger.                                                                     |
-| `steps`     | array   | The plan's steps in order (below).                                                                              |
-| `count`     | object  | Steps per status: `pending`, `running`, `waiting`, `blocked`, `done`, `dropped`. Every key is always present.   |
+| Field            | Type    | Meaning                                                                                                                        |
+| ---------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `plan`           | string  | The plan's name, its key everywhere (`plans.py show <plan>`). Unique.                                                          |
+| `num`            | number  | The plan's number, how people refer to it. May be missing on a very old ledger.                                                |
+| `title`          | string  | The plan's title.                                                                                                              |
+| `file`           | string  | The plan's Markdown file, relative to the plans folder (`done/PLAN-x.md` once finished).                                       |
+| `ledger`         | boolean | Always `true` today: the plan has a step ledger.                                                                               |
+| `state`          | string  | One of `draft`, `confirmed`, `running`, `paused`, `done`, `shelved`. `draft` is not yet agreed with the person.                |
+| `confirmed`      | string  | The "Confirmed:" line from the top of the plan's body (who agreed, when, to what); empty if none.                              |
+| `next`           | string  | What happens next, one line. Empty when the plan is done.                                                                      |
+| `latest`         | string  | The newest log entry, as `<title> <text>`, flattened to one line and cut at 600 characters.                                    |
+| `md_next`        | string  | Kept for old readers; always empty.                                                                                            |
+| `updated`        | number  | Unix time of the last change to the ledger.                                                                                    |
+| `steps`          | array   | The plan's steps in order (below).                                                                                             |
+| `outcome`        | string  | One line on how a `done` or `shelved` plan ended; empty while it is open. `plans.py state <plan> done "<outcome>"` (required). |
+| `finished_at`    | number  | Unix time a `done` or `shelved` plan closed (its last log entry's time on an older ledger); `null` while open.                 |
+| `ready_to_close` | boolean | True for an open plan whose every step is done or dropped (one done): it only waits to be closed.                              |
+| `count`          | object  | Steps per status: `pending`, `running`, `waiting`, `blocked`, `done`, `dropped`. Every key is always present.                  |
 
 The number of steps that count is `len(steps) - count.dropped`; a progress bar is `count.done` of that.
 
@@ -51,7 +54,7 @@ require more than the fields above.
 ## Build your own view: a short guide for an agent
 
 1. Fetch `/api/plans` (or read `plans.json`). Treat a failed fetch as "out of date", not as "no plans".
-2. Split `plans` into outstanding (`state` not `done` or `shelved`) and finished. Show outstanding first, in the given order.
+2. Split `plans` into outstanding (`state` not `done` or `shelved`) and finished. Show outstanding first, in the given order; a `ready_to_close` plan gets a pill saying so, and finished plans fold into one row each (title, Done or Shelved, `finished_at`, `count.done` of the total, `outcome`).
 3. Per plan: show `num` and `title`, the `state` as a pill, `count.done` of `len(steps) - count.dropped`, and a bar made of
    `count` in the order done, running, waiting, blocked, pending.
 4. Show what needs attention: steps with `status` `running` ("Now") and `blocked` ("Needs you"), then `next`, then `latest`.

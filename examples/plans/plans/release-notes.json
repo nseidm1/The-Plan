@@ -1,0 +1,69 @@
+{
+  "plan": "release-notes",
+  "num": 4,
+  "file": "PLAN-release-notes.md",
+  "state": "running",
+  "next": "",
+  "steps": [
+    {
+      "id": "1",
+      "step": "Collect merged changes since the last tag",
+      "status": "done",
+      "note": "",
+      "commit": "55aa66bb77",
+      "group": "Build",
+      "at": 1797030000
+    },
+    {
+      "id": "2",
+      "step": "Group them by area",
+      "status": "done",
+      "note": "",
+      "commit": "66bb77cc88",
+      "group": "Build",
+      "at": 1797070000
+    },
+    {
+      "id": "3",
+      "step": "Write the notes template",
+      "status": "done",
+      "note": "",
+      "commit": "77cc88dd99",
+      "group": "Build",
+      "at": 1797110000
+    },
+    {
+      "id": "4",
+      "step": "Try it on the last three releases",
+      "status": "done",
+      "note": "Two small fixes to the grouping",
+      "commit": "88dd99ee00",
+      "group": "Check",
+      "at": 1797150000
+    },
+    {
+      "id": "5",
+      "step": "Hook it into the release checklist",
+      "status": "dropped",
+      "note": "The checklist is changing, so not now",
+      "commit": "",
+      "group": "Check",
+      "at": 1797190000
+    }
+  ],
+  "updated": 1797230000,
+  "title": "Release notes tooling",
+  "body": "Confirmed: 2026-12-08, the release manager approved generating notes from merged changes\n\n## Direction\n\nRelease notes written from the changes themselves.\n",
+  "log": [
+    {
+      "t": "Plan confirmed",
+      "text": "Notes come from merged changes.",
+      "at": 1796850000
+    },
+    {
+      "t": "Step 4 done",
+      "text": "Checked on three past releases.",
+      "at": 1797230000
+    }
+  ]
+}

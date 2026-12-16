@@ -10,13 +10,13 @@ const el = (tag, cls, text) => {
 let S = { now: Date.now() / 1000 },
   lastSig = '';
 const PL_OPEN = new Set(); // (plans whose steps the reader opened; #open=<plan> opens one from the start, as the screenshots do)
-for (const m of location.hash.matchAll(/open=([\w.-]+)/g)) PL_OPEN.add(m[1]);
+for (const m of location.hash.matchAll(/open=([#\w.-]+)/g)) PL_OPEN.add(m[1]);
 const PL_STATE = {
   running: ['Running', 'up'],
   paused: ['Paused', 'togo'],
   confirmed: ['Confirmed, not started', 'free'],
   draft: ['Draft: not confirmed', 'vio'],
-  done: ['Done', 'free'],
+  done: ['Done', 'up'],
   shelved: ['Shelved', 'free'],
 };
 const PL_MARK = { done: '✓', running: '▸', waiting: '‖', blocked: '!', pending: '·', dropped: '–' };
@@ -30,14 +30,16 @@ const plAgo = (t) => {
         ? Math.round(s / 3600) + ' h ago'
         : Math.round(s / 86400) + ' days ago';
 };
-function plCard(P) {
-  const card = el('div', 'pl-card ' + P.state);
+function plCard(P, opt = {}) {
+  const card = el('div', 'pl-card ' + P.state + (P.ready_to_close ? ' ready' : '') + (opt.held ? ' held' : ''));
   const c = P.count || {},
     total = (P.steps || []).length - (c.dropped || 0);
   const head = el('div', 'pl-head'),
     l = el('div');
   const t = el('div', 'eg-title');
-  const [w, cls] = PL_STATE[P.state] || [P.state, 'free'];
+  const [w, cls] = P.ready_to_close
+    ? ['All steps done, ready to close', 'togo']
+    : PL_STATE[P.state] || [P.state, 'free'];
   t.append(el('b', '', (P.num ? P.num + '. ' : '') + (P.title || P.plan)), el('span', 'chip ' + cls, w));
   l.append(
     t,
@@ -52,6 +54,22 @@ function plCard(P) {
   head.append(l);
   if (total) head.append(el('div', 'pl-count', (c.done || 0) + ' of ' + total));
   card.append(head);
+  if (opt.held) {
+    // (a paused plan: its header, Next and Latest, nothing more)
+    const nx = P.next || P.md_next;
+    if (nx) {
+      const r = el('p', 'say');
+      r.append(el('b', '', 'Next: '), document.createTextNode(nx));
+      card.append(r);
+    }
+    if (P.latest) card.append(el('p', 'hint', 'Latest: ' + P.latest.slice(0, 160)));
+    return card;
+  }
+  if (P.outcome) {
+    const r = el('p', 'say');
+    r.append(el('b', '', 'Outcome: '), document.createTextNode(P.outcome));
+    card.append(r);
+  }
   if (total) {
     const bar = el('div', 'pl-bar');
     for (const k of ['done', 'running', 'waiting', 'blocked', 'pending'])
@@ -102,7 +120,7 @@ function plCard(P) {
   }
   if (total) {
     const det = el('details', 'fr-more');
-    det.open = PL_OPEN.has(P.plan);
+    det.open = opt.openSteps || PL_OPEN.has(P.plan);
     det.addEventListener('toggle', () => {
       if (det.open) PL_OPEN.add(P.plan);
       else PL_OPEN.delete(P.plan);
@@ -134,25 +152,78 @@ function plCard(P) {
   }
   return card;
 }
+const plDate = (t) =>
+  new Date(t * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const plMonth = (t) =>
+  new Date(t * 1000).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+// One compact row for a closed plan; a click opens it to the full card with every step (#open=<plan> opens it from the start).
+function plRow(P) {
+  const c = P.count || {},
+    total = (P.steps || []).length - (c.dropped || 0);
+  const det = el('details', 'pl-row ' + P.state);
+  det.id = 'plan-' + P.plan;
+  det.open = PL_OPEN.has(P.plan);
+  const sum = el('summary');
+  const [w, cls] = PL_STATE[P.state] || [P.state, 'free'];
+  sum.append(
+    el('span', 'num', P.num ? P.num + '.' : ''),
+    el('b', 'ttl', P.title || P.plan),
+    el('span', 'chip ' + cls, w),
+    el('span', 'when', P.finished_at ? plDate(P.finished_at) : ''),
+    el('span', 'k', (c.done || 0) + ' of ' + total),
+    el('span', 'out', P.outcome || ''),
+  );
+  det.append(sum);
+  const fill = () => {
+    if (!det.querySelector('.pl-card')) det.append(plCard(P, { openSteps: true }));
+  };
+  if (det.open) fill();
+  det.addEventListener('toggle', () => {
+    if (det.open) {
+      PL_OPEN.add(P.plan);
+      fill();
+    } else PL_OPEN.delete(P.plan);
+  });
+  return det;
+}
 function render() {
+  // (the export's own order is the dashboard's order: running, waiting, ready to close, held, then closed newest first)
   const all = S.plans || [];
   const live = all.filter((p) => !['done', 'shelved'].includes(p.state)),
     gone = all.filter((p) => ['done', 'shelved'].includes(p.state));
-  const run = live.filter((p) => p.state === 'running').length;
+  const run = live.filter((p) => p.state === 'running' && !p.ready_to_close).length,
+    ready = live.filter((p) => p.ready_to_close).length;
   $('pl-sub').textContent = all.length
-    ? live.length + ' outstanding, ' + run + ' running, ' + gone.length + ' done or shelved'
+    ? live.length +
+      ' outstanding, ' +
+      run +
+      ' running, ' +
+      (ready ? ready + ' ready to close, ' : '') +
+      gone.length +
+      ' done or shelved'
     : 'No plans yet.';
   const out = [];
   if (S.error) out.push(el('p', 'hint', 'The plans could not be read: ' + S.error + '. This may be out of date.'));
-  for (const p of live) out.push(plCard(p));
+  for (const p of live) out.push(plCard(p, { held: p.state === 'paused' && !p.ready_to_close }));
   if (gone.length) {
     const det = el('details', 'fr-more pl-gone');
-    det.open = PL_OPEN.has('#gone');
+    det.open = PL_OPEN.has('#gone') || gone.some((p) => PL_OPEN.has(p.plan));
     det.addEventListener('toggle', () => {
       if (det.open) PL_OPEN.add('#gone');
       else PL_OPEN.delete('#gone');
     });
-    det.append(el('summary', '', 'Done and shelved (' + gone.length + ')'), ...gone.map(plCard));
+    det.append(el('summary', '', 'Done and shelved (' + gone.length + ')'));
+    let month = null;
+    for (const p of gone) {
+      if (gone.length > 8) {
+        const m = plMonth(p.finished_at || 0);
+        if (m !== month) {
+          month = m;
+          det.append(el('p', 'eyebrow pl-group', m));
+        }
+      }
+      det.append(plRow(p));
+    }
     out.push(det);
   }
   $('pl-body').replaceChildren(...out);
