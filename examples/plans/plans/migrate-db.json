@@ -1,0 +1,114 @@
+{
+  "plan": "migrate-db",
+  "num": 2,
+  "file": "PLAN-migrate-db.md",
+  "state": "paused",
+  "next": "Step 7: rehearse the cutover on the staging copy, when the freeze is lifted",
+  "steps": [
+    {
+      "id": "1",
+      "step": "Inventory every table and its owner",
+      "status": "done",
+      "note": "212 tables, 9 owners",
+      "commit": "f1a2b3c4d5",
+      "group": "Prepare",
+      "at": 1796050000
+    },
+    {
+      "id": "2",
+      "step": "Add an idempotent schema migration tool",
+      "status": "done",
+      "note": "",
+      "commit": "a2b3c4d5e6",
+      "group": "Prepare",
+      "at": 1796250000
+    },
+    {
+      "id": "3",
+      "step": "Copy the schema to the new cluster",
+      "status": "done",
+      "note": "",
+      "commit": "b3c4d5e6f7",
+      "group": "Prepare",
+      "at": 1796350000
+    },
+    {
+      "id": "4",
+      "step": "Stream a full copy of the data",
+      "status": "done",
+      "note": "Took 3 h 10 min; checksums match",
+      "commit": "c4d5e6f7a8",
+      "group": "Copy",
+      "at": 1796550000
+    },
+    {
+      "id": "5",
+      "step": "Replicate changes continuously",
+      "status": "done",
+      "note": "Lag stays under two seconds",
+      "commit": "d5e6f7a8b9",
+      "group": "Copy",
+      "at": 1796750000
+    },
+    {
+      "id": "6",
+      "step": "Point the read-only reports at the new cluster",
+      "status": "done",
+      "note": "",
+      "commit": "e6f7a8b9c0",
+      "group": "Copy",
+      "at": 1796950000
+    },
+    {
+      "id": "7",
+      "step": "Rehearse the cutover on the staging copy",
+      "status": "waiting",
+      "note": "Paused for the release freeze",
+      "commit": "",
+      "group": "Cutover",
+      "at": 1797050000
+    },
+    {
+      "id": "8",
+      "step": "Cut over the writers",
+      "status": "pending",
+      "note": "Read-only window under 10 minutes",
+      "commit": "",
+      "group": "Cutover",
+      "at": 0
+    },
+    {
+      "id": "9",
+      "step": "Keep the old node for a week as a fallback",
+      "status": "pending",
+      "note": "",
+      "commit": "",
+      "group": "Cutover",
+      "at": 0
+    },
+    {
+      "id": "10",
+      "step": "Decommission the old node",
+      "status": "pending",
+      "note": "",
+      "commit": "",
+      "group": "Cutover",
+      "at": 0
+    }
+  ],
+  "updated": 1797050000,
+  "title": "Migrate the database",
+  "body": "Confirmed: 2026-11-30, the platform lead approved a two-phase move with a read-only window under 10 minutes\n\n## Direction\n\nMove from the single-node database to the managed cluster with no data loss.\n",
+  "log": [
+    {
+      "t": "Plan confirmed",
+      "text": "Two phases: copy first, cut over later.",
+      "at": 1796050000
+    },
+    {
+      "t": "Paused",
+      "text": "The release freeze starts before the rehearsal slot; resuming on the 4th.",
+      "at": 1797050000
+    }
+  ]
+}

@@ -1,0 +1,178 @@
+// The plans view: one page over GET /api/plans (docs/EXPORT.md). Plain JS, no dependencies. It polls every few seconds and
+// redraws only when the data (or the minute, for the "ago" words) changed, so nothing flashes; what the reader opened stays open.
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+};
+let S = { now: Date.now() / 1000 },
+  lastSig = '';
+const PL_OPEN = new Set(); // (plans whose steps the reader opened; #open=<plan> opens one from the start, as the screenshots do)
+for (const m of location.hash.matchAll(/open=([\w.-]+)/g)) PL_OPEN.add(m[1]);
+const PL_STATE = {
+  running: ['Running', 'up'],
+  paused: ['Paused', 'togo'],
+  confirmed: ['Confirmed, not started', 'free'],
+  draft: ['Draft: not confirmed', 'vio'],
+  done: ['Done', 'free'],
+  shelved: ['Shelved', 'free'],
+};
+const PL_MARK = { done: '✓', running: '▸', waiting: '‖', blocked: '!', pending: '·', dropped: '–' };
+const plAgo = (t) => {
+  const s = (S.now || Date.now() / 1000) - t;
+  return s < 90
+    ? 'just now'
+    : s < 5400
+      ? Math.round(s / 60) + ' min ago'
+      : s < 172800
+        ? Math.round(s / 3600) + ' h ago'
+        : Math.round(s / 86400) + ' days ago';
+};
+function plCard(P) {
+  const card = el('div', 'pl-card ' + P.state);
+  const c = P.count || {},
+    total = (P.steps || []).length - (c.dropped || 0);
+  const head = el('div', 'pl-head'),
+    l = el('div');
+  const t = el('div', 'eg-title');
+  const [w, cls] = PL_STATE[P.state] || [P.state, 'free'];
+  t.append(el('b', '', (P.num ? P.num + '. ' : '') + (P.title || P.plan)), el('span', 'chip ' + cls, w));
+  l.append(
+    t,
+    el(
+      'p',
+      'hint',
+      [P.file, P.confirmed ? 'confirmed ' + P.confirmed.slice(0, 90) : '', 'updated ' + plAgo(P.updated)]
+        .filter(Boolean)
+        .join(' · '),
+    ),
+  );
+  head.append(l);
+  if (total) head.append(el('div', 'pl-count', (c.done || 0) + ' of ' + total));
+  card.append(head);
+  if (total) {
+    const bar = el('div', 'pl-bar');
+    for (const k of ['done', 'running', 'waiting', 'blocked', 'pending'])
+      if (c[k]) {
+        const b = el('span', k);
+        b.style.flexGrow = c[k];
+        b.title = c[k] + ' ' + k;
+        bar.append(b);
+      }
+    card.append(bar);
+    const words = [
+      ['done', 'done'],
+      ['running', 'running'],
+      ['waiting', 'waiting'],
+      ['blocked', 'need you'],
+      ['pending', 'to do'],
+      ['dropped', 'dropped'],
+    ]
+      .filter(([k]) => c[k])
+      .map(([k, n]) => c[k] + ' ' + n);
+    card.append(el('p', 'hint pl-tally', words.join(' · ')));
+  } else card.append(el('p', 'hint', 'No steps in its ledger yet.'));
+  for (const s of (P.steps || []).filter((s) => s.status === 'running' || s.status === 'blocked')) {
+    const r = el('p', 'pl-now ' + s.status);
+    r.append(
+      el('b', '', (s.status === 'blocked' ? 'Needs you: ' : 'Now: ') + s.id + ' ' + s.step),
+      document.createTextNode(s.note ? ' · ' + s.note : ''),
+    );
+    card.append(r);
+  }
+  const nx = P.next || P.md_next;
+  if (nx) {
+    const r = el('p', 'say');
+    r.append(el('b', '', 'Next: '), document.createTextNode(nx));
+    card.append(r);
+  }
+  if (P.latest) {
+    const k = P.plan + '#latest',
+      r = el('p', 'hint pl-latest' + (PL_OPEN.has(k) ? ' open' : ''));
+    r.title = 'Click to show it all';
+    r.append(el('b', '', 'Latest: '), document.createTextNode(P.latest));
+    r.addEventListener('click', () => {
+      if (PL_OPEN.has(k)) PL_OPEN.delete(k);
+      else PL_OPEN.add(k);
+      r.classList.toggle('open');
+    });
+    card.append(r);
+  }
+  if (total) {
+    const det = el('details', 'fr-more');
+    det.open = PL_OPEN.has(P.plan);
+    det.addEventListener('toggle', () => {
+      if (det.open) PL_OPEN.add(P.plan);
+      else PL_OPEN.delete(P.plan);
+    });
+    det.append(el('summary', '', 'Every step (' + total + ')'));
+    let group = null;
+    for (const s of P.steps) {
+      if ((s.group || '') !== group) {
+        group = s.group || '';
+        if (group) det.append(el('p', 'eyebrow pl-group', group));
+      }
+      const r = el('div', 'pl-step ' + s.status);
+      r.append(el('span', 'mk', PL_MARK[s.status] || '·'), el('span', 'id', s.id));
+      const body = el('span', 'tx');
+      body.append(document.createTextNode(s.step));
+      if (s.note) body.append(el('small', '', s.note));
+      r.append(
+        body,
+        el(
+          'span',
+          'st',
+          (s.status === 'blocked' ? 'needs you' : s.status) + (s.commit ? ' · ' + s.commit.slice(0, 8) : ''),
+        ),
+      );
+      if (s.at) r.title = s.status + ' ' + plAgo(s.at);
+      det.append(r);
+    }
+    card.append(det);
+  }
+  return card;
+}
+function render() {
+  const all = S.plans || [];
+  const live = all.filter((p) => !['done', 'shelved'].includes(p.state)),
+    gone = all.filter((p) => ['done', 'shelved'].includes(p.state));
+  const run = live.filter((p) => p.state === 'running').length;
+  $('pl-sub').textContent = all.length
+    ? live.length + ' outstanding, ' + run + ' running, ' + gone.length + ' done or shelved'
+    : 'No plans yet.';
+  const out = [];
+  if (S.error) out.push(el('p', 'hint', 'The plans could not be read: ' + S.error + '. This may be out of date.'));
+  for (const p of live) out.push(plCard(p));
+  if (gone.length) {
+    const det = el('details', 'fr-more pl-gone');
+    det.open = PL_OPEN.has('#gone');
+    det.addEventListener('toggle', () => {
+      if (det.open) PL_OPEN.add('#gone');
+      else PL_OPEN.delete('#gone');
+    });
+    det.append(el('summary', '', 'Done and shelved (' + gone.length + ')'), ...gone.map(plCard));
+    out.push(det);
+  }
+  $('pl-body').replaceChildren(...out);
+}
+async function poll() {
+  try {
+    const r = await fetch('api/plans', { cache: 'no-store' });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.status);
+    const sig = JSON.stringify(d.plans) + '/' + Math.floor(d.now / 60);
+    S = d;
+    if (sig !== lastSig) {
+      lastSig = sig;
+      render();
+    }
+  } catch (e) {
+    S.error = String(e.message || e);
+    lastSig = '';
+    render();
+  }
+}
+poll();
+setInterval(poll, 4000);

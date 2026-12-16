@@ -1,0 +1,137 @@
+{
+  "plan": "onboarding",
+  "num": 1,
+  "file": "PLAN-onboarding.md",
+  "state": "running",
+  "next": "Step 8: run the sign-up funnel test against staging once the copy is final",
+  "steps": [
+    {
+      "id": "1",
+      "step": "Write the flow spec: three screens and the error states",
+      "status": "done",
+      "note": "Signed off in review",
+      "commit": "a1b2c3d4e5",
+      "group": "Design",
+      "at": 1796386000
+    },
+    {
+      "id": "2",
+      "step": "Design the welcome screen",
+      "status": "done",
+      "note": "",
+      "commit": "b2c3d4e5f6",
+      "group": "Design",
+      "at": 1796450000
+    },
+    {
+      "id": "3",
+      "step": "Design the profile screen",
+      "status": "done",
+      "note": "",
+      "commit": "c3d4e5f6a7",
+      "group": "Design",
+      "at": 1796490000
+    },
+    {
+      "id": "4",
+      "step": "Build the sign-up form with validation",
+      "status": "done",
+      "note": "Inline errors, no modal",
+      "commit": "d4e5f6a7b8",
+      "group": "Build",
+      "at": 1796750000
+    },
+    {
+      "id": "5",
+      "step": "Build the email verification step",
+      "status": "done",
+      "note": "Link expires after 24 hours",
+      "commit": "e5f6a7b8c9",
+      "group": "Build",
+      "at": 1796850000
+    },
+    {
+      "id": "6",
+      "step": "Wire the welcome screen to the project creator",
+      "status": "running",
+      "note": "Pairing on the empty-state variant",
+      "commit": "",
+      "group": "Build",
+      "at": 1797248500
+    },
+    {
+      "id": "7",
+      "step": "Write the confirmation email copy",
+      "status": "waiting",
+      "note": "Waiting on the content team for final wording",
+      "commit": "",
+      "group": "Content",
+      "at": 1797164000
+    },
+    {
+      "id": "8",
+      "step": "Run the sign-up funnel test against staging",
+      "status": "pending",
+      "note": "Needs steps 6 and 7",
+      "commit": "",
+      "group": "Launch",
+      "at": 0
+    },
+    {
+      "id": "9",
+      "step": "Add the funnel dashboard events",
+      "status": "pending",
+      "note": "",
+      "commit": "",
+      "group": "Launch",
+      "at": 0
+    },
+    {
+      "id": "10",
+      "step": "Roll out to 10 percent of new users",
+      "status": "pending",
+      "note": "Watch drop-off at the profile screen",
+      "commit": "",
+      "group": "Launch",
+      "at": 0
+    },
+    {
+      "id": "11",
+      "step": "Roll out to everyone",
+      "status": "pending",
+      "note": "",
+      "commit": "",
+      "group": "Launch",
+      "at": 0
+    },
+    {
+      "id": "12",
+      "step": "Social login (cut from this plan)",
+      "status": "dropped",
+      "note": "Out of scope until the funnel is measured",
+      "commit": "",
+      "group": "Launch",
+      "at": 0
+    }
+  ],
+  "updated": 1797248500,
+  "title": "Ship the onboarding flow",
+  "body": "Confirmed: 2026-12-08, the product owner approved the scope: three screens, email sign-up, no social login\n\n## Direction\n\nA new user reaches a first saved project in under two minutes.\n",
+  "log": [
+    {
+      "t": "Plan confirmed",
+      "text": "Scope fixed: three screens, email only.",
+      "at": 1796386000
+    },
+    {
+      "t": "Step 5 done",
+      "text": "Verification links work end to end; expiry covered by a test.",
+      "at": 1796850000
+    },
+    {
+      "t": "Step 6 started",
+      "text": "The welcome screen now hands off to the project creator; the empty-state variant is being paired next.",
+      "at": 1797248500
+    }
+  ]
+}

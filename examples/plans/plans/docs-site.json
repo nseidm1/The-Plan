@@ -1,0 +1,78 @@
+{
+  "plan": "docs-site",
+  "num": 3,
+  "file": "done/PLAN-docs-site.md",
+  "state": "done",
+  "next": "Complete: the site is live and the old wiki redirects to it",
+  "steps": [
+    {
+      "id": "1",
+      "step": "Pick a static site generator",
+      "status": "done",
+      "note": "Chose the simplest one that handles search",
+      "commit": "11aa22bb33",
+      "group": "Build",
+      "at": 1795750000
+    },
+    {
+      "id": "2",
+      "step": "Move the guides from the wiki",
+      "status": "done",
+      "note": "48 pages",
+      "commit": "22bb33cc44",
+      "group": "Build",
+      "at": 1795850000
+    },
+    {
+      "id": "3",
+      "step": "Generate the API reference from the source",
+      "status": "done",
+      "note": "",
+      "commit": "33cc44dd55",
+      "group": "Build",
+      "at": 1795950000
+    },
+    {
+      "id": "4",
+      "step": "Add search",
+      "status": "done",
+      "note": "",
+      "commit": "44dd55ee66",
+      "group": "Build",
+      "at": 1796050000
+    },
+    {
+      "id": "5",
+      "step": "Check every link in CI",
+      "status": "done",
+      "note": "",
+      "commit": "55ee66ff77",
+      "group": "Publish",
+      "at": 1796250000
+    },
+    {
+      "id": "6",
+      "step": "Publish and redirect the old wiki",
+      "status": "done",
+      "note": "",
+      "commit": "66ff770088",
+      "group": "Publish",
+      "at": 1796550000
+    }
+  ],
+  "updated": 1796550000,
+  "title": "Docs site",
+  "body": "Confirmed: 2026-11-10, the docs owner approved a static site built from the repository\n\n## Direction\n\nOne place for the guides and the reference, built from the same repository as the code.\n",
+  "log": [
+    {
+      "t": "Plan confirmed",
+      "text": "Static site from the repository.",
+      "at": 1795750000
+    },
+    {
+      "t": "Plan done",
+      "text": "Published; the old wiki redirects.",
+      "at": 1796550000
+    }
+  ]
+}

@@ -135,6 +135,28 @@ git config core.hooksPath .githooks
 `commit-msg` runs the message check, `pre-commit` runs `npx prettier@3.10.2 --check .`, and `wt.sh land` runs the same
 message check on every landing.
 
+## Dashboard
+
+A read-only view of every plan, on the standard library alone (no install, no build step):
+
+```bash
+python3 bin/serve.py            # http://127.0.0.1:8765/ ; --host and --port change it
+PLANS_DIR=examples/plans python3 bin/serve.py   # the three example plans
+```
+
+It reads the plans folder (`PLANS_DIR`) through `plans.py`'s own export, refreshes every few seconds, writes nothing, and
+refuses any request but GET. The overview shows each plan's state, progress bar, what is running now, what comes next and the
+latest log entry:
+
+![The plans overview](docs/images/overview.png)
+
+"Every step" opens a plan's whole ledger, grouped:
+
+![One plan with every step open](docs/images/every-step.png)
+
+The JSON behind it is documented field by field in [docs/EXPORT.md](docs/EXPORT.md), with a short guide for building a richer
+view on it. `bash docs/make-screenshots.sh` redraws the pictures from `examples/plans` with headless Chrome.
+
 ## Tests
 
 ```bash
@@ -143,7 +165,8 @@ bash test/check.sh
 
 runs the parse checks, prettier, `test/smoke_test.sh` (every plan command against a temporary plans folder),
 `test/project_test.sh` (a project file extends the core, and the core stands without one) and
-`test/hygiene_test.sh` (the hooks and `wt.sh land` refuse a bad message and accept a good one).
+`test/hygiene_test.sh` (the hooks and `wt.sh land` refuse a bad message and accept a good one) and
+`test/serve_test.sh` (the dashboard serves the example plans, refuses writes and binds 127.0.0.1).
 
 ## License
 
