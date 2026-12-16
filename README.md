@@ -1,5 +1,7 @@
 # The Plan
 
+[![check](https://github.com/nseidm1/The-Plan/actions/workflows/check.yml/badge.svg)](https://github.com/nseidm1/The-Plan/actions/workflows/check.yml)
+
 A workflow for planning work with an AI coding agent: draft a plan, refine it together, review it, then run it step by
 step, with every running step watched and every step ending clean.
 
