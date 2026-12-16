@@ -1,0 +1,9 @@
+#!/bin/bash
+# pre-commit: the formatting check, as test/check.sh runs it (prettier, pinned)
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+npx --yes prettier@3.10.2 --check . > /dev/null 2>&1 || {
+  npx --yes prettier@3.10.2 --check . >&2 || true
+  echo "pre-commit: refused, formatting differs (npx prettier@3.10.2 --write . puts it right)." >&2
+  exit 1
+}

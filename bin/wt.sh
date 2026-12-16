@@ -1,0 +1,219 @@
+#!/bin/bash
+# wt.sh - WORK ON A BRANCH IN A WORKTREE OF ITS OWN, AND LAND IT BY MERGING. It replaces snap.py + commit.sh for new work: the
+# consultant commits on the branch itself and lands it on the local working branch; nothing is ever pushed here.
+#   bash wt.sh new  <repo> <name> [<base>]   a branch work/<name> cut from the working branch (or from the commit <base>: a
+#                                        training cycle's change is cut from the commit the cycle began at), in Public/.worktrees/<name>/<repo>
+#   bash wt.sh path <repo> <name>        where that worktree is
+#   bash wt.sh land <repo> <name> "<title>" [<body file>]   the repo's checks run IN THE WORKTREE, then work/<name> lands as ONE
+#                                        commit on the working branch (squashed), its public title and description; the worktree
+#                                        and branch are then removed. FOR AndroidCrew, ONLY BETWEEN TRAINING PASSES: while a pass
+#                                        runs (rsi.py window: RSI's pass alive, or any `pass.py run`), it is QUEUED, not merged
+#                                        (.train/ks/passes/land-queue.json), says so and exits 0; rsi.py lands the queue in order
+#                                        when the pass ends, before the next starts (or `rsi.py land`). WT_LAND_NOW=1 lands at
+#                                        once regardless (the running pass will stop: its held-out stage sees main move)
+#   bash wt.sh scratch <repo> <name> [<base>]   as new, for a worktree that is NEVER landed (a measurement's baseline, a build to
+#                                        try): recorded as scratch (.worktrees/<name>/.scratch-<repo>: the commit it was cut from),
+#                                        so prune can take it back; land refuses it
+#   bash wt.sh list <repo>               the open work branches, each with its commits ahead of the working branch, the size of its
+#                                        worktree's build/ and whether it is scratch
+#   bash wt.sh drop <repo> <name>        a worktree never landed (cut to build or try something), removed with its branch, only
+#                                        when it has no change and no commit of its own
+#   bash wt.sh prune [<repo>]            every SCRATCH worktree with no commit and no change of its own removed with its branch,
+#                                        saying what each freed (du); a scratch one that has either is kept, saying why, and a
+#                                        worktree not made by scratch is never looked at
+# WHY A WORKTREE AND NOT A BRANCH IN THE MAIN CHECKOUT: the training loop runs in the main checkout and rewrites files there
+# all the time, and two loops shared one tree (cycle 7 stopped at "the chain moved"; snap.py's numbering had no lock). Each
+# piece of work now has its own tree; the main checkout only ever receives finished merges.
+# WHAT A WORKTREE BORROWS (links, never copies): what git ignores but a build needs and no branch changes - the engine
+# libraries, the model and knowledge packs, the signing keys, the native sources and their builds (commits/<repo>/LINKS.txt,
+# one path a line). A build in the worktree is then warm, and the install's engine-of-the-source check still holds while the
+# branch leaves native/ alone. A branch that DOES change native/ must not build through the links: it says so and stops.
+set -euo pipefail
+# (WHERE THINGS ARE: SELF is this script's own folder, through any link to it (plans.py and public_text.py are beside it);
+# HERE is the plans folder, PLANS_DIR, else .workbench in the folder the repositories sit in; PUB is that folder)
+src="$0"; while [ -L "$src" ]; do t="$(readlink "$src")"; case "$t" in /*) src="$t";; *) src="$(dirname "$src")/$t";; esac; done
+SELF="$(cd "$(dirname "$src")" && pwd)"
+HERE="${PLANS_DIR:-$(cd "$SELF/../.." && pwd)/.workbench}"
+HERE="$(cd "$HERE" && pwd)"
+PUB="$(cd "$HERE/.." && pwd)"
+export PLANS_DIR="$HERE"
+what="${1:-}"; repo="${2:-}"; name="${3:-}"; at="${4:-}"
+usage() { echo "bash wt.sh new|scratch|path|land|drop <repo> <name>   |   bash wt.sh list <repo>   |   bash wt.sh prune [<repo>]" >&2; exit 2; }
+[ -n "$what" ] || usage
+if [ "$what" != prune ] || [ -n "$repo" ]; then [ -n "$repo" ] && [ -d "$PUB/$repo/.git" ] || usage; fi
+MAIN="$PUB/$repo"
+base="$([ -n "$repo" ] && git -C "$MAIN" symbolic-ref --short HEAD || true)"
+# (THE WORKTREE SITS AS THE CLONE DOES, Public/<repo>, one level down: .worktrees/<name>/<repo>, with .workbench linked beside it.
+# The repo's tools find themselves as "Public/AndroidCrew" and the workbench as "Public/.workbench", four folders up from where
+# they are; so laid out, every one of them resolves inside the worktree unchanged. Found by the first landing: the checks'
+# behind_test.py could not import the training modules from .worktrees/<repo>/<name>.)
+dir="$PUB/.worktrees/$name/$repo"
+br="work/$name"
+links="$HERE/commits/$repo/LINKS.txt"
+# (A SCRATCH WORKTREE'S RECORD sits beside it, outside the repo's tree, so no commit can carry it: hygiene, 2026-12-14, when
+# baselines cut to measure against were left with their builds, gigabytes each, and nothing said which could go)
+mark="$PUB/.worktrees/$name/.scratch-$repo"
+# (the link to .workbench goes with the last worktree under .worktrees/<name>, and the folder with it)
+tidy() { local top="$PUB/.worktrees/$1"
+  [ -n "$(find "$top" -mindepth 1 -maxdepth 1 ! -name .workbench 2> /dev/null)" ] || { rm -f "$top/.workbench"; rmdir "$top" 2> /dev/null || true; }; }
+
+case "$what" in
+  new|scratch)
+    [ -n "$name" ] || usage
+    [[ "$name" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "A name is lower case, digits and dashes: $name" >&2; exit 2; }
+    [ -e "$dir" ] && { echo "Already there: $dir" >&2; exit 1; }
+    mkdir -p "$(dirname "$dir")"
+    git -C "$MAIN" worktree add -q -b "$br" "$dir" "${at:-$base}"
+    [ -L "$PUB/.worktrees/$name/.workbench" ] || ln -s "$PUB/.workbench" "$PUB/.worktrees/$name/.workbench"
+    if [ "$what" = scratch ]; then
+      printf 'repo=%s\nbase=%s\nat=%s\n' "$repo" "$(git -C "$dir" rev-parse HEAD)" "$(date +%s)" > "$mark"
+    fi
+    n=0
+    if [ -f "$links" ]; then
+      while IFS= read -r p; do
+        [ -z "$p" ] || [ "${p#\#}" != "$p" ] && continue
+        [ -e "$MAIN/$p" ] || continue
+        mkdir -p "$dir/$(dirname "$p")"
+        rm -rf "${dir:?}/${p:?}"
+        ln -s "$MAIN/$p" "$dir/$p"
+        n=$((n + 1))
+      done < "$links"
+    fi
+    echo "$br in $dir (from ${at:+the commit }${at:-$base} at $(git -C "$MAIN" rev-parse --short "${at:-$base}"); $n ignored build inputs linked)$([ "$what" = scratch ] && echo "; SCRATCH: never landed, wt.sh prune takes it back")"
+    ;;
+  path) [ -n "$name" ] || usage; echo "$dir" ;;
+  drop)
+    # (A WORKTREE CUT ONLY TO BUILD OR TRY SOMETHING, never landed: removed with its branch, and only when nothing would be lost:
+    # no change in it beyond what git ignores, and no commit on its branch that the working branch lacks; else it says why)
+    [ -n "$name" ] && [ -d "$dir" ] || { echo "No worktree $dir" >&2; exit 1; }
+    [ -z "$(git -C "$dir" status --porcelain --untracked-files=no)" ] || { echo "Refusing: $dir has changes" >&2; exit 1; }
+    ahead=$(git -C "$MAIN" rev-list --count "$base..$br")
+    [ "$ahead" = 0 ] || { echo "Refusing: $br has $ahead commit(s) not on $base" >&2; exit 1; }
+    git -C "$MAIN" worktree remove --force "$dir" && git -C "$MAIN" branch -q -D "$br"
+    rm -f "$mark"; tidy "$name"
+    echo "Dropped $br and $dir"
+    ;;
+  list)
+    trees="$(git -C "$MAIN" worktree list --porcelain | awk '/^worktree /{p=substr($0,10)} /^branch /{print substr($0,8) "\t" p}')"
+    git -C "$MAIN" for-each-ref --format='%(refname:short)' refs/heads/work/ | while read -r b; do
+      p="$(printf '%s\n' "$trees" | awk -F'\t' -v r="refs/heads/$b" '$1 == r {print $2}')"
+      if [ -z "$p" ]; then where="no worktree"
+      elif [ -d "$p/build" ]; then where="build/ $(du -sh "$p/build" 2> /dev/null | cut -f1)"
+      else where="no build/"; fi
+      [ -f "$PUB/.worktrees/${b#work/}/.scratch-$repo" ] && where="$where, scratch"
+      echo "$b: $(git -C "$MAIN" rev-list --count "$base..$b") commit(s) ahead of $base; $where"
+    done
+    ;;
+  prune)
+    # (ONLY what scratch recorded is looked at: a marker names the worktree; it goes only with no change in it (untracked files
+    # count, ignored ones such as build/ do not: they are what is freed) and no commit on its branch past the one it was cut from)
+    shopt -s nullglob; n=0; freed=0
+    for m in "$PUB"/.worktrees/*/.scratch-*; do
+      nm="$(basename "$(dirname "$m")")"; rp="${m##*/.scratch-}"
+      [ -z "$repo" ] || [ "$rp" = "$repo" ] || continue
+      d="$PUB/.worktrees/$nm/$rp"; b="work/$nm"; M="$PUB/$rp"; cut="$(sed -n 's/^base=//p' "$m")"; why=""
+      if [ ! -d "$M/.git" ]; then why="no repo $M"
+      elif [ ! -d "$d" ]; then why="no worktree at $d"
+      elif [ -n "$(git -C "$d" status --porcelain --untracked-files=normal 2> /dev/null || echo unreadable)" ]; then why="it has changes"
+      elif [ "$(git -C "$d" symbolic-ref -q --short HEAD 2> /dev/null)" != "$b" ]; then why="it is not on $b"
+      elif [ -z "$cut" ] || [ "$(git -C "$M" rev-list --count "$cut..$b" 2> /dev/null || echo '?')" != 0 ]; then why="$b has commits of its own"
+      fi
+      if [ -n "$why" ]; then echo "Kept $d: $why"; continue; fi
+      k="$(du -sk "$d" | cut -f1)"
+      git -C "$M" worktree remove --force "$d" && git -C "$M" branch -q -D "$b"
+      rm -f "$m"; tidy "$nm"
+      echo "Pruned $b ($d): freed $((k / 1024)) MB"; n=$((n + 1)); freed=$((freed + k))
+    done
+    echo "Pruned $n scratch worktree(s), freed $((freed / 1024)) MB"
+    ;;
+  land)
+    # (DURABILITY 2026-12-16: a landing removed work/fmeasure's worktree under its running plays; never land a worktree work still runs in)
+    if [ "${WT_LAND_BUSY:-}" != 1 ] && ! python3 "$SELF/plans.py" inuse "$3" >/dev/null 2>&1; then
+      python3 "$SELF/plans.py" inuse "$3"; echo "wt.sh land: refused, work still runs in the worktree (stop it first, or WT_LAND_BUSY=1 to land anyway)"; exit 1
+    fi
+    [ -n "$name" ] && [ -d "$dir" ] || usage
+    [ ! -f "$mark" ] || { echo "Refusing: $br is scratch (a baseline, never landed); wt.sh drop or prune takes it back" >&2; exit 1; }
+    [ -z "$(git -C "$dir" status --porcelain --untracked-files=normal)" ] || {
+      echo "Refusing: $dir has changes not committed on $br:" >&2; git -C "$dir" status --short >&2; exit 1; }
+    ahead="$(git -C "$MAIN" rev-list --count "$base..$br")"
+    [ "$ahead" -gt 0 ] || { echo "Nothing to land: $br has no commit ahead of $base." >&2; exit 1; }
+    if git -C "$MAIN" diff --name-only "$base...$br" | grep -q '^native/'; then
+      echo "Note: $br changes native/: the engine was built through links to the main checkout's builds; rebuild after landing." >&2
+    fi
+    # (THE LANDING WINDOW, AndroidCrew only, 2026-12-14: a landing mid-pass stops the pass (the held-out stage stops the run when
+    # the app's code key moves under a play) or changes a later stage's scripts under it. So rsi.py window is asked first: a pass
+    # running, or another landing holding the window, QUEUES this one (exit 3), and the pass's end lands it; queued behind
+    # others with no pass running (exit 4), they are landed in order now. Exit 0: this landing holds the window, so no pass
+    # starts until it exits, landed or not (the trap gives it back). WT_LAND_HELD: rsi.py is landing its queue and holds the
+    # window itself. WT_LAND_NOW=1: skipped, for a person who knows.)
+    rsi="$MAIN/tool/training/ks/rsi.py"
+    if [ "$repo" = AndroidCrew ] && [ -f "$rsi" ] && [ -z "${WT_LAND_HELD:-}" ] && [ "${WT_LAND_NOW:-}" != 1 ]; then
+      wcode=0; wline="$(python3 "$rsi" window "$repo" "$name" "${4:-}" "${5:-}" --pid $$ --wt "$HERE/wt.sh" 2>&1)" || wcode=$?
+      case "$wcode" in
+        0) echo "$wline"; trap 'python3 "$rsi" release --pid '"$$"' > /dev/null 2>&1 || true' EXIT ;;
+        3) echo "$wline"; exit 0 ;;
+        4) echo "$wline"; exec python3 "$rsi" land ;;
+        *) echo "$wline" >&2; echo "Refusing: the landing window could not be read (rsi.py window, exit $wcode); nothing landed. WT_LAND_NOW=1 lands regardless." >&2; exit 1 ;;
+      esac
+    fi
+    # (the same checks a snapshot had to pass, on the branch's own tree)
+    if [ -x "$HERE/commits/$repo/check.sh" ] || [ -f "$HERE/commits/$repo/check.sh" ]; then
+      echo "Running $repo's checks in the worktree ..."
+      (cd "$dir" && bash "$HERE/commits/$repo/check.sh")
+    fi
+    # (a file the merge would write that is changed but not committed in the main checkout stops it: git says which)
+    # (A MERGE THAT CONFLICTS IS UNDONE AT ONCE: the main checkout is where training runs, and it is never left half-merged. The
+    # branch and its worktree stay, named, for a person: found 2026-12-09 when a training cycle's change began landing by merge.)
+    # (WT_KEEP_LOCAL="<path> ...": the main checkout's own uncommitted copies of these files are kept. An engine candidate's patch
+    # stays on the source for days with a newer one, not yet measured, on the same files; the branch commits only the measured
+    # one. Just before the merge those copies are saved and put back to HEAD, and right after it, landed or not, they are laid
+    # back: the window is the merge itself, under a second.)
+    keep="$(mktemp -d)"; kept=()
+    for p in ${WT_KEEP_LOCAL:-}; do
+      [ -n "$(git -C "$MAIN" status --porcelain -- "$p")" ] || continue
+      mkdir -p "$keep/$(dirname "$p")"; [ -e "$MAIN/$p" ] && cp -p "$MAIN/$p" "$keep/$p"; kept+=("$p")
+      if git -C "$MAIN" ls-files --error-unmatch -- "$p" > /dev/null 2>&1; then git -C "$MAIN" checkout -q -- "$p"; else rm -f "$MAIN/$p"; fi
+    done
+    put_back() { for p in "${kept[@]+"${kept[@]}"}"; do if [ -e "$keep/$p" ]; then cp -p "$keep/$p" "$MAIN/$p"; fi; done; rm -rf "$keep"; }
+    # (ONE COMMIT PER LANDING, A PUBLIC TITLE AND DESCRIPTION The branch's own commits (WIP and all) are
+    # squashed into one commit on main: its title says what changed for someone using the app, its body why, in plain words, no
+    # plan ids, no "WIP", no trailers. The title is $4; the body is the file $5, else the branch's own subjects as a list.
+    # workbench/public_text.py reads the composed message and the landing is refused, nothing merged, when it is not fit
+    # for a public repository: a private plan or step id, a path on one machine, a WIP/Merge/Plans: title.)
+    title="${4:-}"
+    # (no title given: the branch's newest subject, as the training lander (tool/training/branch.py) writes it, a plain line
+    # such as "The model is b"; found 2026-12-11 when branch_test.py failed 8 checks on the title rule. WIP/Merge/Plans: still refused)
+    [ -n "$title" ] || title="$(git -C "$MAIN" log -1 --format=%s "$br")"
+    [ -n "$title" ] || { put_back; echo "Refusing: a landing needs its public title: wt.sh land <Repo> <name> \"<title>\" [<body file>]" >&2; exit 1; }
+    case "$title" in WIP*|Merge*|Plans:*) put_back; echo "Refusing: \"$title\" is not a public title (no WIP, Merge or Plans:)" >&2; exit 1;; esac
+    msg="$(mktemp)"
+    { echo "$title"; echo
+      if [ -n "${5:-}" ] && [ -s "$5" ]; then cat "$5"
+      else git -C "$MAIN" log --reverse --format='- %s' "$base..$br" | sed -E 's/^- WIP: /- /'; fi; } > "$msg"
+    pt="$SELF/public_text.py"; [ -f "$pt" ] || pt="$PUB/AndroidCrew/workbench/public_text.py"
+    if [ ! -f "$pt" ]; then echo "(public text check skipped: no $pt here)" >&2
+    elif ! python3 "$pt" message "$msg" >&2; then
+      put_back; rm -f "$msg"
+      echo "Refusing: the message is not public (above). Give a plain title and a body file: wt.sh land <Repo> <name> \"<title>\" <body file>. The branch stays at $dir." >&2
+      exit 1
+    fi
+    if ! out="$(git -C "$MAIN" merge --squash -q "$br" 2>&1)" || ! git -C "$MAIN" commit -q -F "$msg" 2>> /dev/null; then
+      git -C "$MAIN" reset -q --merge 2> /dev/null || true
+      put_back; rm -f "$msg"
+      echo "$out" >&2
+      echo "Refusing: $br does not land on $base cleanly; nothing landed, the main checkout as it was. The branch stays at $dir." >&2
+      exit 1
+    fi
+    rm -f "$msg"
+    put_back
+    echo "Landed: $(git -C "$MAIN" log --oneline -1)"
+    # (a squashed landing is one plain commit on main, with no trailer saying so: the workspace's ledger records which commit
+    # each worktree landed as, so the training board's Review tab can say "landed from work/<name>"; a clone has no ledger)
+    [ -d "$PUB/.workbench" ] && printf '{"repo":"%s","sha":"%s","branch":"%s","at":%s}\n' "$repo" "$(git -C "$MAIN" rev-parse HEAD)" "$br" "$(date +%s)" >> "$PUB/.workbench/landings.jsonl"
+    git -C "$MAIN" worktree remove --force "$dir"
+    tidy "$name"
+    git -C "$MAIN" branch -q -D "$br"   # (squashed: its commits are not on main by name)
+    echo "Not pushed: $(git -C "$MAIN" rev-list --count "@{upstream}..HEAD" 2> /dev/null || echo '?') commit(s) on $base wait for the person's push."
+    ;;
+  *) usage ;;
+esac

@@ -1,0 +1,15 @@
+#!/bin/bash
+# check.sh - EVERY CHECK OF THIS REPOSITORY, in order: the scripts parse, formatting (prettier, pinned), the smoke test of the
+# plan tools against a temporary plans folder, and the commit hygiene test. Exit 1 if any fails. wt.sh land runs it on a
+# branch's own tree before landing.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+rc=0; pf="$(mktemp)"
+for f in bin/*.py; do python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" "$f" || { echo "== $f does not parse"; rc=1; }; done
+for f in bin/*.sh test/*.sh .githooks/*; do bash -n "$f" || { echo "== $f does not parse"; rc=1; }; done
+npx --yes prettier@3.10.2 --check . > "$pf" 2>&1 && echo "prettier: clean" || { echo "== prettier"; cat "$pf"; rc=1; }
+rm -f "$pf"
+for t in test/smoke_test.sh test/hygiene_test.sh; do
+  out="$(env -u PLANS_DIR bash "$t" 2>&1)" && echo "$t: $(printf '%s' "$out" | tail -1)" || { echo "== $t FAILED"; printf '%s\n' "$out" | grep -v '^ok ' ; rc=1; }
+done
+exit $rc

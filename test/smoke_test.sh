@@ -1,0 +1,75 @@
+#!/bin/bash
+# smoke_test.sh - THE PLAN TOOLS END TO END, AGAINST A TEMPORARY PLANS FOLDER (PLANS_DIR): a plan is made, given steps,
+# confirmed (plan-check.sh), its steps waited, briefed, watched, set running and done, shown, resumed; the Stop hook reads it.
+# Nothing outside the temporary folder is read or written but the process list.
+set -uo pipefail
+T="$(cd "$(dirname "$0")/.." && pwd)"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+export PLANS_DIR="$tmp/root/.workbench"; mkdir -p "$PLANS_DIR"
+P() { python3 "$T/bin/plans.py" "$@"; }
+fail=0; n=0
+check() {   # check <label> <command...>: the command must succeed
+  local l="$1"; shift; n=$((n + 1))
+  if out="$("$@" 2>&1)"; then echo "ok   $l"; else fail=$((fail + 1)); echo "FAIL $l: $(printf '%s' "$out" | tail -3 | tr '\n' ' ')"; fi
+}
+refuse() {   # refuse <label> <command...>: the command must fail
+  local l="$1"; shift; n=$((n + 1))
+  if out="$("$@" 2>&1)"; then fail=$((fail + 1)); echo "FAIL $l (it was not refused): $(printf '%s' "$out" | tail -2 | tr '\n' ' ')"; else echo "ok   $l (refused)"; fi
+}
+has() {   # has <label> <pattern> <command...>: its output matches
+  local l="$1" pat="$2"; shift 2; n=$((n + 1))
+  out="$("$@" 2>&1)"
+  if printf '%s' "$out" | grep -qE -- "$pat"; then echo "ok   $l"; else fail=$((fail + 1)); echo "FAIL $l: no /$pat/ in: $(printf '%s' "$out" | head -5 | tr '\n' ' ')"; fi
+}
+
+# (a repository the plan names, clean, so plan-check.sh passes)
+R="$tmp/root/Demo"; mkdir -p "$R"; git -C "$R" init -q -b main
+git -C "$R" config user.email test@example.invalid; git -C "$R" config user.name Test
+echo hi > "$R/a.txt"; git -C "$R" add -A; git -C "$R" commit -q -m 'First'
+
+refuse 'new needs --repos' P new demo
+check 'new' P new demo draft 'A demo plan' --repos Demo
+has 'the list shows it, numbered' '^ 1\. demo +draft' P
+check 'add' P add demo S1 'write the first thing' --group 'Stage 1'
+check 'add another' P add demo S2 'write the second thing'
+refuse 'add running' P add demo S3 'third' running
+refuse 'state running on a draft' P state demo running
+check 'confirm (plan-check.sh passes)' P confirm demo 'Yes, go.'
+has 'the Confirmed line' '^Confirmed: [0-9-]+ "Yes, go\."' cat "$PLANS_DIR/PLAN-demo.md"
+check 'state running' P state demo running
+check 'needs' P needs demo S1 person
+check 'wait' P wait demo S2 demo:S1 'it builds on S1' --next 'S1: write the first thing'
+has 'show' 'S2 +waiting .*waits on demo:S1' P show demo
+check 'next' P next demo 'S1: write the first thing'
+refuse 'set running unwatched' P set demo S1 running
+printf 'Write the first thing.\n' > "$tmp/task.md"
+check 'brief' P brief demo S1 --task "$tmp/task.md" --log "$tmp/s1.log" --machine none
+has 'the brief carries the standing rules' 'MONITORABLE:.*s1\.log' cat "$PLANS_DIR/scratch/briefs/demo-S1.md"
+check 'watch (an agent with no worktree)' P watch demo S1 --agent none --log "$tmp/s1.log" --quiet 30
+refuse 'watch with too long a quiet' P watch demo S2 --agent none --log "$tmp/s2.log" --quiet 90
+refuse 'set running with no agent recorded' P set demo S1 running
+check 'agent' P agent demo S1 agent-0001
+echo "$(date -u +%FT%TZ) started" > "$tmp/s1.log"
+check 'set running' P set demo S1 running
+has 'running (the resume view)' 'demo S1: write the first thing' P running
+check 'owns a path' P owns demo S1 "path:$tmp/made"
+mkdir -p "$tmp/made"
+refuse 'set done while it owns something still there' P set demo S1 done 'wrote it'
+rmdir "$tmp/made"
+check 'set done once clean' P set demo S1 done 'wrote it' --commit abc1234
+check 'log' P log demo 'S1 landed.'
+has 'export (plans.json)' '"plan": ?"demo"' cat "$PLANS_DIR/plans.json"
+has 'md' '^- \[x\] S1: write the first thing \[abc1234\] - wrote it' P md demo
+has 'show by number' '^1\. demo \(running\)' P show 1
+check 'agent-ended' P agent-ended agent-0001 'all done'
+check 'inuse (nothing runs in a missing worktree)' P inuse nothing-here
+has 'the Stop hook reads the plans (--stale)' 'demo: |the plans say what is true|SWAP|HYGIENE' python3 "$T/bin/turn-end.py" --stale
+has 'the Stop hook state line' '^STATE: ' python3 "$T/bin/turn-end.py" --line
+has 'the Stop hook form (JSON)' '"systemMessage"' sh -c "echo '{}' | python3 '$T/bin/turn-end.py'"
+check 'rm' P rm demo S2
+check 'state done' P state demo done
+refuse 'a name that is not a plan name' P show 'Not A Name'
+[ ! -e "$T/plans" ] && [ ! -e "$T/bin/PLAN-demo.md" ] && { n=$((n + 1)); echo "ok   nothing was written beside the tools"; } || { n=$((n + 1)); fail=$((fail + 1)); echo 'FAIL something was written beside the tools'; }
+
+echo "$n checks, $fail failed"
+[ "$fail" = 0 ]

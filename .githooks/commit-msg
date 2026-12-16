@@ -1,0 +1,11 @@
+#!/bin/bash
+# commit-msg: a commit's title and message must be fit for a public repository (bin/public_text.py says what that means).
+# Lines git treats as comments are left out first, as git leaves them out of the commit itself.
+set -euo pipefail
+top="$(git rev-parse --show-toplevel)"
+msg="$(mktemp)"; trap 'rm -f "$msg"' EXIT
+grep -v '^#' "$1" > "$msg" || true
+if ! python3 "$top/bin/public_text.py" message "$msg" >&2; then
+  echo "commit-msg: refused, the message is not public (above). Say what changed in plain words." >&2
+  exit 1
+fi
