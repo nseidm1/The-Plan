@@ -1,0 +1,153 @@
+# The Plan: setup and reference
+
+Everything needed to install, wire and run The Plan. The [README](../README.md) shows what it does.
+
+## The workflow, in full
+
+1. **Ask.** The person directing the work (the console) asks the agent to start a plan.
+2. **Draft.** The agent drafts it: the goal, what already exists, the rules every piece keeps, and stages of items, each
+   with _Done when_ (what a person would see, or a test would prove) and _Checked by_ (the suite, a device, a measured
+   number). See [PLAN.md](PLAN.md) and [PLAN-TEMPLATE.md](PLAN-TEMPLATE.md).
+3. **Iterate.** The agent and the console revise it together. A plan is numbered and stays mutable toward its goal.
+4. **Review.** The agent shows the plan for review.
+5. **Accept.** Only once the console accepts it does the agent record the acceptance, in the console's own words
+   (`plans.py confirm`), and start working the steps. `confirm` runs `plan-check.sh` first and refuses a plan that is not
+   ready to run.
+6. **Steps are watched.** Every running step has a progress log and a quiet limit (`plans.py watch`). A step whose
+   process ended, or whose log went quiet past its limit, wakes the agent (`plans.py wake`); a step is set running only
+   once it is watched.
+7. **End clean.** A step registers what it starts that outlives a command (a server, a worktree, a path, a process:
+   `plans.py owns`), and cannot be set done while any of it is still there, unless it is released with a reason.
+
+The **Stop hook** (`bin/turn-end.py`) runs at the end of every agent turn. It reads the plans against the machine and holds
+the turn, with the reasons, while the plans say something untrue: a step that changed with no status entry, a running step
+whose process is gone, a stalled log, a step blocked on the console that was never asked, idle work that could run, steps
+running with no wake armed. It never holds a turn twice for nothing new.
+
+## Quick start
+
+Lay the folders out like this (the plans folder sits beside your repositories):
+
+```
+work/
+  .workbench/          the plans folder: plans/ (one JSON ledger per plan), plans.json, PLAN-<name>.md
+  The-Plan/            this repository
+  YourRepo/            a repository your plans change
+```
+
+```bash
+cd work
+git clone https://github.com/nseidm1/The-Plan.git
+mkdir -p .workbench
+P="python3 The-Plan/bin/plans.py"
+
+$P new search draft "Search that finds by meaning" --repos YourRepo
+$P add search S1 "index the documents" --group "Stage 1"
+$P add search S2 "answer a query from the index"
+$P show search                      # or: $P show 1 (plans are numbered)
+$P confirm search "Looks right, go."  # once the console has accepted it
+```
+
+The plans folder can live anywhere: set `PLANS_DIR` to it. Every tool reads the same variable.
+
+## The commands
+
+`python3 bin/plans.py` with no arguments lists every plan, one line each. The full reference is in the tool's own help
+(the top of `bin/plans.py`); the ones used every day:
+
+| Command                                                        | What it does                                                               |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `new <name> draft "<title>" --repos "<repo ...>"`              | a new plan, always a draft                                                 |
+| `add <name> <id> "<step>" [--group G]`                         | a step                                                                     |
+| `confirm <name> "<the console's words>"`                       | the plan is accepted; refused unless `plan-check.sh` passes                |
+| `show <name>` / `md <name>`                                    | its steps / its markdown, generated from the ledger                        |
+| `log <name> "<entry>"` / `next <name> "<text>"`                | a status entry / the plan's next step, in words                            |
+| `watch <name> <id> "<regex>" --log <path> --quiet <min>`       | the process and the progress log that cover a running step                 |
+| `watch <name> <id> --agent <repo>:<branch>\|none --log <path>` | a step a subagent works                                                    |
+| `brief <name> <id> --task <file> --log <path>`                 | a subagent's brief: its task plus the standing rules                       |
+| `set <name> <id> <status> ["<note>"] [--commit SHA]`           | pending, running, waiting, blocked, done or dropped                        |
+| `wait <name> <id> <on> "<why>"`                                | the step waits, on something the Stop hook can test                        |
+| `owns` / `release`                                             | what a step started and must leave clean / one kept on purpose, with why   |
+| `running`                                                      | every running step, its watch, its log's newest line: read after a restart |
+| `wake`                                                         | run in the background: returns when a watched step ends or goes quiet      |
+
+Work happens on branches, in worktrees, and lands as one commit:
+
+```bash
+bash The-Plan/bin/wt.sh new YourRepo index          # branch work/index in .worktrees/index/YourRepo
+bash The-Plan/bin/wt.sh land YourRepo index "Search finds documents by meaning" body.txt
+```
+
+`wt.sh land` runs the repository's checks in the worktree (`.workbench/commits/<repo>/check.sh`, where there is one),
+refuses a title or description that is not fit for a public repository, and squashes the branch into one commit. It never
+pushes.
+
+## Wiring the Stop hook
+
+Add a Stop hook to your project's `.claude/settings.json` (a copy is in
+[../examples/claude-settings.json](../examples/claude-settings.json)):
+
+```json
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [{ "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.workbench/turn-end.py\"", "timeout": 15 }]
+      }
+    ]
+  }
+}
+```
+
+with `.workbench/turn-end.py` (and `plans.py`, `wt.sh`, `plan-check.sh` beside it) linked to this repository's `bin/`:
+
+```bash
+for f in plans.py turn-end.py wt.sh plan-check.sh; do ln -s ../The-Plan/bin/$f .workbench/$f; done
+```
+
+or call `The-Plan/bin/turn-end.py` directly. Run `python3 .workbench/turn-end.py --stale` by hand to see what it would
+hold a turn for, and `--line` for its one-line state.
+
+## Your project's own parts
+
+The core knows nothing of any one project. What only yours has — a remote machine steps run on, phones, a guard that stops
+new work on a machine short of memory, model servers, processes worth naming at the end of a turn, a landing window — goes
+in a project file, `.workbench/plan_project.py` (or `PLANS_PROJECT=<file>`), which the tools load when it is there. Without
+one, those features are off. [PROJECT.md](PROJECT.md) lists every name the tools read, and
+[../examples/plan_project.py](../examples/plan_project.py) is one to start from. Keep yours with your project, not here.
+
+## Commit hygiene
+
+Every commit title and message here is checked by `bin/public_text.py`: a plain title that says what changed, no
+`WIP`/`Merge`/`Plans:` titles, no private plan or step ids, no quotes of the console, no paths on one machine, no
+`Plan-step:` trailers. It is enforced by the committed hooks in `.githooks/` (turn them on once per clone):
+
+```bash
+git config core.hooksPath .githooks
+```
+
+`commit-msg` runs the message check, `pre-commit` runs `npx prettier@3.10.2 --check .`, and `wt.sh land` runs the same
+message check on every landing.
+
+## Dashboard
+
+```bash
+python3 bin/serve.py            # http://127.0.0.1:8765/ ; --host and --port change it
+PLANS_DIR=examples/plans python3 bin/serve.py   # the three example plans
+```
+
+Read-only and standard library only. It reads the plans folder (`PLANS_DIR`) through `plans.py`'s own export, refreshes
+every few seconds, writes nothing, and refuses any request but GET. The JSON behind it is documented in
+[EXPORT.md](EXPORT.md). `bash docs/make-screenshots.sh` redraws the README's pictures from `examples/plans` with headless
+Chrome.
+
+## Tests
+
+```bash
+bash test/check.sh
+```
+
+runs the parse checks, prettier, `test/smoke_test.sh` (every plan command against a temporary plans folder),
+`test/project_test.sh` (a project file extends the core, and the core stands without one) and
+`test/hygiene_test.sh` (the hooks and `wt.sh land` refuse a bad message and accept a good one) and
+`test/serve_test.sh` (the dashboard serves the example plans, refuses writes and binds 127.0.0.1).
