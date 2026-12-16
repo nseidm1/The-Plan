@@ -427,6 +427,72 @@ def owned_live(r):
     return False
 
 
+def etime_s(t):
+    """ps etime ([[dd-]hh:]mm:ss) in seconds"""
+    d, _, r = t.rpartition('-'); x = [int(v) for v in r.split(':')]
+    while len(x) < 3: x.insert(0, 0)
+    return (int(d or 0) * 24 + x[0]) * 3600 + x[1] * 60 + x[2]
+
+
+def step_keys(st):
+    """what a step's own processes name: its log file, the folder of that log, its brief, its worktree(s)"""
+    ks = set()
+    def ab(x): return x if os.path.isabs(x) else os.path.join(ROOT, x)
+    if st.get('log'):
+        ks.add(ab(st['log'])); d = os.path.dirname(ab(st['log']))
+        if d not in ('/', ROOT, WB, os.path.join(ROOT, '.worktrees')): ks.add(d.rstrip('/') + '/')
+    if st.get('brief'):
+        ks.add(ab(st['brief']))
+        try: ks.update(re.findall(r'Your worktree: (\S+?)(?: \(|\. )', open(st['brief']).read()))
+        except OSError: pass
+    for r in st.get('owns') or []:
+        if r.startswith('worktree:'): ks.add(os.path.join(ROOT, '.worktrees', r[9:]) + '/')
+    return {k for k in ks if k}
+
+
+def loop_snapshot(ps=None):
+    """every live wait loop on the machine: [(pid, seconds alive, command, working directory)], one ps and one lsof. This process
+    and its ancestors are never one"""
+    import subprocess
+    rows = {}
+    for l in (ps if ps is not None else subprocess.run(['ps', '-axo', 'pid=,ppid=,etime=,command='], capture_output=True, text=True).stdout.splitlines()):
+        f = l.split(None, 3)
+        if len(f) == 4 and f[0].isdigit() and f[1].isdigit():
+            try: rows[int(f[0])] = (int(f[1]), etime_s(f[2]), f[3])
+            except ValueError: pass
+    skip, x = set(), os.getpid()
+    while x > 1 and x not in skip:
+        skip.add(x); x = rows.get(x, (1,))[0]
+    sleepers = {pp for pid, (pp, _, c) in rows.items() if re.match(r'(/\S*/)?sleep \d', c)}
+    cands = [(pid, age, ' '.join(c.split())) for pid, (pp, age, c) in sorted(rows.items())
+             if pid not in skip and not re.match(r'(/\S*/)?(sleep|ps|lsof|u?grep|pgrep|rg)\b', c) and 'plans.py' not in c and 'turn-end.py' not in c
+             and (pid in sleepers or (re.search(r'\bsleep\b', c) and re.search(r'\b(until|while|for)\b', c)))]
+    cwd, cur = {}, None
+    if cands:
+        try:
+            for l in subprocess.run(['lsof', '-nP', '-d', 'cwd', '-Fpn'], capture_output=True, text=True, timeout=20).stdout.splitlines():
+                if l[:1] == 'p': cur = int(l[1:])
+                elif l[:1] == 'n' and cur: cwd[cur] = l[1:]
+        except Exception: pass
+    return [(pid, age, c, cwd.get(pid, '')) for pid, age, c in cands]
+
+
+def wait_loops(st, snap=None):
+    """WAIT LOOPS an agent left behind (2026-12-16: ten sat up to 40 h, each waiting for a line that never came): live processes
+    whose command line or working directory names the step's log, its log's folder, its brief or its worktree, and that wait
+    (a shell whose command has sleep inside until/while/for, or whose child is a sleep). [(pid, seconds alive, command)];
+    one the step released (pid:<n>) is left out"""
+    keys = step_keys(st)
+    if not keys: return []
+    gone = {r[4:] for r in st.get('released') or [] if r.startswith('pid:')}
+    return [(pid, age, c) for pid, age, c, w in (snap if snap is not None else loop_snapshot())
+            if str(pid) not in gone and (any(k in c for k in keys) or any((w + '/').startswith(k) for k in keys if k.endswith('/')))]
+
+
+def wait_loop_text(loops):
+    return '; '.join(f"pid {p} ({a // 3600}h{a % 3600 // 60:02d}m): {c[:110]}" for p, a, c in loops)
+
+
 def shlex_q(x):
     import shlex
     return shlex.quote(x)
@@ -546,16 +612,19 @@ def main(a):
     if a and a[0] == 'agent-ended':
         # (its report arrived: every step that agent works is marked, and a step it leaves running says so to the wake and the Stop hook)
         if len(a) < 2: die('agent-ended <agent id> ["<what it reported>"]')
-        hit = []
+        hit, left = [], []
         for lp in sorted(glob.glob(os.path.join(LEDGERS, '*.json'))):
             L = json.load(open(lp)); ch = False
             for st in L.get('steps') or []:
                 if st.get('agent_id') == a[1] and not st.get('agent_ended'):
                     st['agent_ended'] = time.time(); ch = True; hit.append(f"{L['plan']} {st['id']} ({st['status']})")
+                    wl = wait_loops(st)
+                    if wl: left.append(f"WAIT LOOPS LEFT by {L['plan']} {st['id']}: {wait_loop_text(wl)}: stop them (kill <pid>), or release one: plans.py release {L['plan']} {st['id']} pid:<n> \"<why>\"")
                     L.setdefault('log', []).append({'t': time.strftime('%H:%M'), 'at': time.time(),
                                                     'text': f"{st['id']}: its agent ended" + (f": {a[2][:200]}" if len(a) > 2 else '')})
             if ch: save(L)
         print('agent ended; its steps: ' + (', '.join(hit) or 'none recorded'))
+        for l in left: print(l)
         return
     if a and a[0] == 'running':
         # (THE RESUME VIEW: after a context reset, every running step with its watch, the newest line of its log, what it owns and its
@@ -689,6 +758,10 @@ def main(a):
             if live: die(f'{s["id"]} is not set {a[2]}: it still has {", ".join(live)}. HYGIENE (the person, 2026-12-16): a step ends '
                          f'clean: stop or remove them, or plans.py release {L["plan"]} {s["id"]} <kind>:<what> "<why it stays>"')
             s['owns'] = []
+        if a[2] in ('done', 'failed', 'dropped'):
+            wl = wait_loops(s)
+            if wl: die(f'{s["id"]} is not set {a[2]}: wait loops of its agent are still alive: {wait_loop_text(wl)}. Stop them (kill <pid>), or '
+                       f'plans.py release {L["plan"]} {s["id"]} pid:<n> "<why it stays>"')
         if a[2] == 'running' and (_pj('GUARD_RESOURCE') in (s.get('needs') or []) or not s.get('needs')):
             g = guard()
             if g: die(_pj('GUARD_REFUSAL', '{sid} is not set running: {g}').format(sid=s['id'], g=g, plan=L['plan']))
@@ -802,6 +875,7 @@ def main(a):
         # (a resource handed on, kept on purpose with its reason, or already gone)
         if len(a) < 4 or not a[3].strip(): die('release <plan> <id> <kind>:<what> "<why it may stay, or where it went>"')
         s = step(L, a[1]); s['owns'] = [x for x in s.get('owns') or [] if x != a[2]]
+        if a[2].startswith('pid:'): s['released'] = sorted(set((s.get('released') or []) + [a[2]]))
         L.setdefault('log', []).append({'t': time.strftime('%H:%M'), 'at': time.time(), 'text': f"{s['id']} released {a[2]}: {a[3]}"})
     elif cmd == 'needs':
         r = [x for x in a[2].split(',') if x]

@@ -420,6 +420,37 @@ def stale():
             if w and re.search(w, ps): continue
             out.append(f"{n}: step {s['id']} running {ago(s.get('at', 0))} untouched and no live process covers it"
                        + (f' (watch {w!r} matches none)' if w else ' (no watch set: plans.py watch)') + ': update it')
+    return out + leftover_problems()
+
+
+def leftover_problems():
+    """GAP 1 and GAP 2 (2026-12-16): (a) a wait loop an agent started and never stopped, named once its step is no longer running,
+    or when it is older than a day; (b) a worktree under .worktrees/<name>/<repo> that no step not yet ended owns (worktree:<name>)"""
+    out = []
+    p = plans()
+    snap = p.loop_snapshot()
+    owned, seen = set(), set()
+    for lp in sorted(glob.glob(f'{LEDGERS}/*.json')):
+        try: L = json.load(open(lp))
+        except (OSError, ValueError): continue
+        for s in L.get('steps') or []:
+            if s.get('status') in ('pending', 'running', 'waiting', 'blocked') and not s.get('agent_ended'):
+                owned.update(r[9:] for r in s.get('owns') or [] if r.startswith('worktree:'))
+            for pid, age, c in p.wait_loops(s, snap):
+                if pid in seen: continue
+                run = s.get('status') == 'running' and not s.get('agent_ended')
+                if run and age <= 86400: continue
+                seen.add(pid)
+                out.append(f"{L.get('plan')}: step {s['id']} {'runs' if run else 'is no longer running'} and its wait loop pid {pid} (alive {age // 3600} h) still waits: "
+                           f"{c[:110]}: kill {pid}, or plans.py release {L.get('plan')} {s['id']} pid:{pid} \"<why it stays>\"")
+    for wd in sorted(glob.glob(f'{PUB}/.worktrees/*/*/')):
+        wd = wd.rstrip('/'); name = os.path.basename(os.path.dirname(wd))
+        if name in owned or not os.path.exists(os.path.join(wd, '.git')): continue
+        ahead = sh(f'git -C "{wd}" rev-list --count HEAD --not $(git -C "{wd}" for-each-ref --format=%(refname) refs/heads/main refs/heads/master) 2>/dev/null').strip() or '0'
+        dirty = sh(f'git -C "{wd}" status --porcelain').strip()
+        out.append(f"worktree {name}/{os.path.basename(wd)} is owned by no step not yet ended: {ahead} commit(s) of its own, "
+                   f"{'uncommitted changes' if dirty else 'no uncommitted changes'}: own it (plans.py owns <plan> <id> worktree:{name}), land it "
+                   f"(wt.sh land), or remove it after saving its diff (git -C {wd} diff > a file; wt.sh drop)")
     return out
 
 
