@@ -434,7 +434,7 @@ def shlex_q(x):
 
 BRIEFS = os.path.join(WB, 'scratch', 'briefs')
 BRIEF_RULES = list(_pj('BRIEF_RULES') or [])   # (the project's own rules, (MARK:, text), after MONITORABLE)
-BRIEF_MARKS = ('SCOPE:', 'MONITORABLE:') + tuple(m for m, _ in BRIEF_RULES) + ('HYGIENE:', 'MEASURE:', 'END:')
+BRIEF_MARKS = ('SCOPE:', 'MONITORABLE:', 'WAITING:') + tuple(m for m, _ in BRIEF_RULES) + ('HYGIENE:', 'MEASURE:', 'END:')
 BRIEF_SCOPE = _pj('BRIEF_SCOPE') or ('you work for the session that launched you, only under {root}/, never git push. {land} '
                                      'Work files go in the folder of your log below.')
 
@@ -454,6 +454,7 @@ def brief_rules(plan, sid, log, machine, wt):
 ---- STANDING RULES (plan {plan}, step {sid}; written by plans.py brief) ----
 SCOPE: {scope}
 MONITORABLE: append a timestamped line (date -u +%Y-%m-%dT%H:%M:%SZ) to {log} at each meaningful step and at least every 15 minutes, also while a long job runs (what runs, how far, spend so far). The plan watches that file; quiet past the step's limit reads as stalled.
+WAITING: a long job (a queue of plays, a benchmark, a training run, a build) runs as a script in the background that writes its own progress lines and, last, an end line (DONE, or the error). Wait on it with ONE background command that returns only when that end line or a failure appears (an until-loop on the log, or the job runner's wait), then end your turn while it runs. Never wait with repeated short checks or sleeps: every wakeup costs a whole turn of context.
 {extra}HYGIENE: register everything you start that outlives a command, the moment it exists: {P} owns {plan} {sid} {kinds}. Stop and remove it before you end; one that must stay is released with its reason: {P} release {plan} {sid} <kind>:<what> "<why>". The step cannot be set done while anything it owns is still there.
 MEASURE: never quote a number from an unfinished run; give n and spread (se or a 95% interval); time or measure the unchanged thing twice where noise matters; say the spend.
 END: {P} set {plan} {sid} done "<one-line result>" (or failed "<why>"); retry once on FileNotFoundError on plans.json.tmp. Your final message is the report: plain English, numbers with n and spread, what landed (commit) or not, what you recommend next.
