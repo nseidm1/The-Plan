@@ -142,3 +142,7 @@ bash test/check.sh
 runs the parse checks, prettier, `test/smoke_test.sh` (every plan command against a temporary plans folder),
 `test/project_test.sh` (a project file extends the core, and the core stands without one) and
 `test/hygiene_test.sh` (the hooks and `wt.sh land` refuse a bad message and accept a good one).
+
+## License
+
+MIT. See [LICENSE](LICENSE).
