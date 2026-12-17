@@ -317,7 +317,11 @@ def ledger_view(ps):
         nx = re.match(r'\s*([A-Za-z0-9-]+)\b', L.get('next') or '')
         od = v['order']
         for st in sorted(steps, key=lambda x: (not (nx and x['id'].lower() == nx.group(1).lower()), od.index(x['id']) if x['id'] in od else len(od))):
-            if st.get('status') not in ('pending', 'running') or st['id'] in busy or not st.get('needs'): continue
+            # (A STEP WAITING ONLY ON MACHINES IS IN THE QUEUE FOR THEM, by the same order (2026-12-17): PKT, #3 of the order, waited on
+            #  the Halo while ONET, #9, needed it, and ONET was handed the free Halo because waits were read after needs)
+            res_wait = st.get('status') == 'waiting' and st.get('waits') and all(x in RESOURCES for x in st['waits'])
+            if res_wait and not st.get('needs'): st = {**st, 'needs': [x for x in st['waits'] if x != 'person']}
+            if (st.get('status') not in ('pending', 'running') and not res_wait) or st['id'] in busy or not st.get('needs'): continue
             if all(has(r) for r in st['needs']):
                 # (ONE phone per step, the one its words name if free (pa20 "Razr voice notes"), else the first: the pool was taken
                 # whole, so pa18 on the Fold2 left the Razr idle beside three pending phone steps, 2026-12-11)
