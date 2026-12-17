@@ -17,8 +17,9 @@ Everything needed to install, wire and run The Plan. The [README](../README.md) 
    process ended, or whose log went quiet past its limit, wakes the agent (`plans.py wake`); a step is set running only
    once it is watched. A step's job that wrote its end line (`ENDED`, `FAILED`, a stamped `DONE`) is not running, even
    while its log stays fresh; `plans.py then` records what comes after it, and the wake and the Stop hook say it.
-   The wake also returns when a machine frees for a step waiting on it, and when the machine guard changes (on the
-   change, not while it holds, so a guard that refuses for hours does not wake the agent on every arm).
+   The wake also returns when a machine frees for a step waiting on it, and when the machine guard starts refusing and
+   holds for two checks (not while it already refuses, and not when it clears: a machine that frees wakes the agent
+   through the step waiting on it).
 7. **Standing order.** `plans.py order` records the steps the console ordered and a spend cap. When a machine frees,
    the next step of that order waiting on it is started without asking, and reported; a step outside the order, spend
    past the cap, a landing or a push is still asked first.
