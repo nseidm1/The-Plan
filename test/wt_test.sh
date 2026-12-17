@@ -1,7 +1,8 @@
 #!/bin/bash
-# wt_test.sh - wt.sh's new, scratch, list, prune and land's refusal of a scratch worktree, on throwaway repos in a temp folder laid
-# out as Public is (Public/.workbench/wt.sh linking to Public/The-Plan/bin/wt.sh, Public/<repo>). Nothing outside the temp folder is
-# touched. (A project's landing window is that project's own program, named in its project file: tested with the project.)
+# wt_test.sh - wt.sh's new, scratch, list, prune, land's refusal of a scratch worktree and WT_LAND_NOW's unqueue of the landing
+# window, on throwaway repos in a temp folder laid out as Public is (Public/.workbench/wt.sh linking to Public/The-Plan/bin/wt.sh,
+# Public/<repo>). Nothing outside the temp folder is touched. (A project's landing window is that project's own program, named in
+# its project file: tested here with a fake one that records its arguments.)
 #   bash test/wt_test.sh   (exit 0: all pass)
 set -uo pipefail
 BIN="$(cd "$(dirname "$0")/../bin" && pwd)"
@@ -55,6 +56,21 @@ check 'prune with no repo takes every repo'"'"'s' '[ ! -e "$W/elsewhere" ] && gr
 git -C "$W/dirty/Repo" checkout -q -- f.txt
 wt drop Repo dirty > /dev/null 2>&1
 check 'drop takes a scratch worktree back with its record' '[ ! -e "$W/dirty" ]'
+
+# (A landing that lands at once - WT_LAND_NOW=1, or any landing that gets through - must take its name off the landing
+# window's queue, or the window program lands it again later: the project file names a window program that records its
+# arguments, and the landing unqueues the name.)
+printf 'import sys; open("%s", "a").write(" ".join(sys.argv[1:]) + "\\n")\n' "$T/rsi-args" > "$T/rsi.py"
+printf 'LAND_WINDOW = {"Repo": "%s"}\n' "$T/rsi.py" > "$T/plan_project.py"
+export PLANS_PROJECT="$T/plan_project.py"
+wt new Repo unqueued > /dev/null 2>&1
+echo change > "$W/unqueued/Repo/new.txt"
+git -C "$W/unqueued/Repo" add -A; git -C "$W/unqueued/Repo" commit -qm "The change"
+WT_LAND_NOW=1 wt land Repo unqueued "A title" > "$T/landnow" 2>&1; code=$?
+check 'WT_LAND_NOW=1 lands at once, with a landing window named in the project file' \
+  '[ $code = 0 ] && [ "$(git -C "$P/Repo" log -1 --format=%s)" = "A title" ]'
+check 'the landing unqueues its name from the landing window' '[ -f "$T/rsi-args" ] && grep -qx "unqueue unqueued" "$T/rsi-args"'
+unset PLANS_PROJECT
 
 [ "$fails" = 0 ] && echo "all passed" || echo "$fails failed"
 exit $((fails > 0))

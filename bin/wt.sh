@@ -204,6 +204,10 @@ case "$what" in
     rm -f "$msg"
     put_back
     echo "Landed: $(git -C "$MAIN" log --oneline -1)"
+    # (A landing that got through leaves its name in the landing window's queue, which would try to land it again: take it off
+    # there, best effort, and never fail the landing over it. rsi is the project file's window program, set above even when
+    # WT_LAND_NOW=1 skipped the window.)
+    if [ -n "${rsi:-}" ] && [ -f "$rsi" ]; then python3 "$rsi" unqueue "$name" > /dev/null 2>&1 || true; fi
     # (a squashed landing is one plain commit on main, with no trailer saying so: the workspace's ledger records which commit
     # each worktree landed as, so the training board's Review tab can say "landed from work/<name>"; a clone has no ledger)
     [ -d "$PUB/.workbench" ] && printf '{"repo":"%s","sha":"%s","branch":"%s","at":%s}\n' "$repo" "$(git -C "$MAIN" rev-parse HEAD)" "$br" "$(date +%s)" >> "$PUB/.workbench/landings.jsonl"
