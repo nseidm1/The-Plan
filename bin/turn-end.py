@@ -234,13 +234,17 @@ def ended_line(log):
 
 def step_live(s, ps):
     """(state, why) of a step the ledger calls running: driven | nolog (driven, but no log to read) | stalled | gone"""
-    if s.get('agent_ended'): return 'stalled', f"its agent {s.get('agent_id')} ended and the step still says running: read its report, set the step"
+    # (an agent that ended with its job still running in the background (a training chain) leaves the step driven by its log;
+    #  the log's end line or quiet ends it, 2026-12-17)
+    if s.get('agent_ended') and not s.get('log'): return 'stalled', f"its agent {s.get('agent_id')} ended and the step still says running: read its report, set the step"
     if s.get('agent') and not s.get('log'): return 'nolog', ''   # (MONITORABLE, 2026-12-16: a subagent's step is watched on its progress log)
     if s.get('agent'):   # (a subagent's step, plans.py watch --agent: its progress log (and worktree) is its pulse)
         if REPO_WB not in sys.path: sys.path.insert(0, REPO_WB)   # (plans.py beside this file: one version of agent_state)
         import plans
         k, why = plans.agent_state(s, float(s.get('quiet') or QUIET_MIN))
-        return {'running': ('driven', ''), 'quiet': ('stalled', why)}.get(k, (k, why))
+        if k == 'running': return 'driven', ''
+        if s.get('agent_ended') and k == 'quiet': return 'stalled', f"its agent {s.get('agent_id')} ended and {why}: read its report, set the step"
+        return {'quiet': ('stalled', why)}.get(k, (k, why))
     w = s.get('watch')
     if not w: return 'gone', 'no watch set (plans.py watch)'
     if not re.search(w, ps):
@@ -254,6 +258,15 @@ def step_live(s, ps):
     q = (time.time() - os.path.getmtime(lp)) / 60
     if q > float(s.get('quiet') or QUIET_MIN): return 'stalled', f'its process runs but its log has not grown for {int(q)} min'
     return 'driven', ''
+
+
+def standing(v, sid):
+    """THE STANDING ORDER (the person, 2026-12-17): a step in the plan's order is started without asking, and reported"""
+    od = v.get('order') or []
+    if sid not in od: return ''
+    cap = v.get('cap')
+    return (f"it is #{od.index(sid) + 1} of the STANDING ORDER: start it now without asking, and report that it started"
+            + (f" (ask first only for Opus spend past ${cap:g}, a landing or a push)" if cap else " (ask first only for a landing or a push)"))
 
 
 def ledger_view(ps):
@@ -280,7 +293,8 @@ def ledger_view(ps):
             if r in pool: pool[r] = [] if r in MULTI else False   # (a step's MULTI resource is not told which: taken whole)
     views = []
     for L in Ls:   # (first, what runs holds what it needs, whatever its plan's rank)
-        v = {'plan': L.get('plan'), 'driven': [], 'stalled': [], 'nolog': [], 'idle': [], 'waits': [], 'noneeds': False, 'dead': [], 'busy': set()}
+        v = {'plan': L.get('plan'), 'driven': [], 'stalled': [], 'nolog': [], 'idle': [], 'waits': [], 'noneeds': False, 'dead': [], 'busy': set(),
+             'order': L.get('order') or [], 'cap': L.get('spend_cap'), 'then': {x['id']: x.get('then') for x in L.get('steps') or [] if x.get('then')}}
         for st in L.get('steps') or []:
             if st.get('status') != 'running': continue
             k, why = step_live(st, ps)
@@ -295,7 +309,8 @@ def ledger_view(ps):
         steps = L.get('steps') or []
         busy = v['busy']
         nx = re.match(r'\s*([A-Za-z0-9-]+)\b', L.get('next') or '')
-        for st in sorted(steps, key=lambda x: not (nx and x['id'].lower() == nx.group(1).lower())):
+        od = v['order']
+        for st in sorted(steps, key=lambda x: (not (nx and x['id'].lower() == nx.group(1).lower()), od.index(x['id']) if x['id'] in od else len(od))):
             if st.get('status') not in ('pending', 'running') or st['id'] in busy or not st.get('needs'): continue
             if all(has(r) for r in st['needs']):
                 # (ONE phone per step, the one its words name if free (pa20 "Razr voice notes"), else the first: the pool was taken
@@ -312,7 +327,8 @@ def ledger_view(ps):
             and not any(x.get('waits') for x in steps if x.get('status') == 'waiting')
     for L, v in zip(Ls, views):   # (last, every waiting step against what it waits on, with the machines as handed out)
         n = v['plan']
-        for st in L.get('steps') or []:
+        od = v['order']
+        for st in sorted(L.get('steps') or [], key=lambda x: od.index(x['id']) if x['id'] in od else len(od)):
             if st.get('status') != 'waiting': continue
             on = st.get('waits')
             if not on:
@@ -320,7 +336,7 @@ def ledger_view(ps):
                                   f"<{ON}|plan:step|plan:name> '<why>'"); continue
             for x in on:
                 if x in pool and has(x):
-                    v['waits'].append(f"{n}: step {st['id']} waits on {x}, which is free now: start it, or wait on what really holds it")
+                    v['waits'].append(f"{n}: step {st['id']} waits on {x}, which is free now: " + (standing(v, st['id']) or "start it, or wait on what really holds it"))
                 elif x == 'person' and st.get('asked', 0) < st.get('at', 0):
                     v['waits'].append(f"{n}: step {st['id']} waits on the person and was not asked since it changed: put it to them "
                                       f"with AskUserQuestion (the facts, the recommended option first; name {st['id']} in the question)")
@@ -353,14 +369,16 @@ def idle_problems(view):
     for v in view:
         n = v['plan']
         for st, why in v['idle']:
-            out.append(f"{n}: step {st['id']} needs only {why} ({st['step'][:60]}): start it in the background as a script file "
+            so = standing(v, st['id'])
+            out.append(f"{n}: step {st['id']} needs only {why} ({st['step'][:60]}): " + (so + "; " if so else "") + f"start it in the background as a script file "
                        f"(an inline command is the session's own shell, which this check does not count) and plans.py watch it "
                        f"--log <its log>, or plans.py wait {n} {st['id']} <on> '<why>'")
         for i, why in v['stalled']:
             out.append(f"{n}: step {i} STALLED: {why}: read its log; if that stage is quiet that long by design, plans.py watch "
                        f"{n} {i} <regex> --log <log> --quiet <min>")
         for i, k, why in v.get('dead', []):
-            out.append(f"{n}: step {i} is running in its ledger but {why}: " + ("record it: plans.py set " + n + " " + i + " done|failed \"<what it showed>\", or, where a later stage holds the step "
+            nxt = (v.get('then') or {}).get(i)
+            out.append(f"{n}: step {i} is running in its ledger but {why}: " + (f"THEN (its own next part): {nxt}; " if nxt and 'then:' not in why else '') + ("record it: plans.py set " + n + " " + i + " done|failed \"<what it showed>\", or, where a later stage holds the step "
                         "(its check passed, its landing waits): plans.py wait " + n + " " + i + " <" + ON + "|<plan>:<step>|plan:<plan>> "
                         "\"<why>\" --next \"<what is next>\" (one command: it writes the Status entry and the Next line too)"
                        if k != 'gone' else "if it runs under another name, fix the watch (plans.py watch " + n + " " + i + " <regex matching its process> --log <log>); if it ended, set its status"))

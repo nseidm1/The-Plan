@@ -37,6 +37,13 @@ A ledger: {"plan": "speed", "file": "PLAN-speed.md", "state": "running", "next":
   python3 plans.py add <name> <id> "<step>" [status] [--group G] [--note N]
   python3 plans.py set <name> <id> <status> [note] [--commit SHA]
   python3 plans.py note <name> <id> "<note>"
+  python3 plans.py then <name> <id> "<what next>"   WHAT COMES WHEN ITS JOB ENDS (also watch ... --then): the wake and the Stop
+                                                    hook say it with the end (2026-12-17)
+  python3 plans.py order <name> "<ID,ID,...>" "<the person's words>" [--cap <USD>]   THE STANDING ORDER (the person, 2026-12-17):
+                                                    when a machine frees, the next step of it that waits for that machine is
+                                                    started without asking, and reported; asked first: a step outside it, Opus
+                                                    spend past the cap, a landing or a push. The wake fires on a machine
+                                                    freeing for a waiting step, a step's job ending, and the swap guard CHANGING
   python3 plans.py state <name> <state>            confirmed or running only while plan-check.sh passes (else refused)
   python3 plans.py state <name> done|shelved "<outcome>"   CLOSING IS EXPLICIT: done (it did what it set out to) or shelved (stopped
                                                     short: held long, or dropped) takes a one-line outcome, REFUSED without one;
@@ -373,10 +380,10 @@ def wake(a):
                 except Exception as e: out[key] = f'its watch could not be read ({type(e).__name__}: {str(e)[:80]})'
         return out
     def one(L, st, ps):
-        if st.get('agent_ended'): return 'its agent ended: read its report and set the step'
+        if st.get('agent_ended') and not st.get('log'): return 'its agent ended: read its report and set the step' + then_text(st)
         if st.get('agent'):
             k, why = agent_state(st, float(st.get('quiet') or 20))
-            return 'running' if k == 'running' else why
+            return 'running' if k == 'running' else why + then_text(st)
         if not re.search(st['watch'], ps):
             # (its log's last end line, so a failure says so: "PA18 ENDED (install failed)" woke as "its process ended")
             end = ''
@@ -388,24 +395,46 @@ def wake(a):
                         ends = [l.strip() for l in fh.read().decode('utf-8', 'replace').splitlines() if re.search(r'\bENDED\b|\bFAILED\b|^Traceback', l)]
                         end = ends[-1] if ends else ''
                 except OSError: pass
-            return 'its process ended' + (f': "{end[:120]}"' if end else ' (its log says no end)')
+            return 'its process ended' + (f': "{end[:120]}"' if end else ' (its log says no end)') + then_text(st)
         lg = st.get('log')
         if lg:
             lp_ = lg if os.path.isabs(lg) else os.path.join(os.path.dirname(WB), lg)
             q = (time.time() - os.path.getmtime(lp_)) / 60 if os.path.exists(lp_) else 0
-            if q > float(st.get('quiet') or 20): return f'its log quiet {int(q)} min'
+            if q > float(st.get('quiet') or 20): return f'its log quiet {int(q)} min' + then_text(st)
         return 'running'
+    def problems():
+        # (WHAT THE STOP HOOK WOULD HOLD THE TURN FOR, keyed so a duration in its words is not news: a machine freed beside a
+        #  step waiting on it, a step that ended or stalled. The wake fires when one APPEARS that was not there when it was armed;
+        #  the Halo sat free for hours on 2026-12-17 with OT3, LONGT and PKT waiting on it and nothing woke the session)
+        try:
+            import importlib.util
+            sp = importlib.util.spec_from_file_location('turn_end_for_wake', os.path.join(REPO, 'turn-end.py'))
+            te = importlib.util.module_from_spec(sp); sp.loader.exec_module(te)
+            out = {}
+            for x in te.idle_problems(te.ledger_view(te.work_ps())):
+                m = re.match(r'([a-z0-9-]+): step ([A-Za-z0-9-]+) (needs only|STALLED|is running in its ledger|waits on ([a-z0-9:-]+))', x)
+                if m: out[(m.group(1), m.group(2), m.group(3).split(',')[0])] = x
+            return out
+        except Exception: return {}
     first = watched()
     live = {k for k, v in first.items() if v == 'running'}
-    if not live: print('WAKE: no watched step is running: ' + ('; '.join(f'{k}: {v}' for k, v in first.items()) or 'none')); return
-    print(f"WAKE armed over {', '.join(sorted(live))}", flush=True)
+    base = problems()
+    g0 = bool(guard())
+    print(f"WAKE armed over {', '.join(sorted(live)) or 'no running step'}; also on a machine freeing for a waiting step, a step "
+          f"ending, and the swap guard changing (it {'refuses' if g0 else 'is clear'} now)", flush=True)
+    n = 0
     while time.time() - t0 < mx:
-        time.sleep(20)
+        time.sleep(20); n += 1
         now = watched()
         changed = [f'{k}: {now.get(k, "no longer running in its ledger")}' for k in sorted(live) if now.get(k) != 'running']
         if changed: print('WAKE: ' + '; '.join(changed)); return
         g = guard()
-        if g: print(_pj('GUARD_WAKE', 'WAKE: {g}').format(g=g)); return
+        if bool(g) != g0:   # (EDGE, NOT LEVEL: a level guard woke the session every time it was armed while the Mac paged, so the
+            # wake was left unarmed and nothing else could wake it, 2026-12-16)
+            print(_pj('GUARD_WAKE', 'WAKE: {g}').format(g=g) if g else 'WAKE: the swap guard is clear again'); return
+        if n % 3 == 0:
+            new = [v for k, v in problems().items() if k not in base]
+            if new: print('WAKE: ' + ' | '.join(new)); return
         if os.path.getmtime(me) != born: print('WAKE: plans.py changed since this wake was armed: arm it again (python3 .workbench/plans.py wake)'); return
     print(f'WAKE: {int(mx / 60)} min with nothing ended: look again')
 
@@ -568,9 +597,33 @@ def monitorable(o):
     if not o.get('log'):
         die('a watch needs --log <its progress log>: a file the work appends a timestamped line to at each meaningful step and at '
             'least every 15 minutes, also while a long job runs (ANY ACTIVE PLAN WORK MUST BE MONITORABLE)')
+    # (A LOG PATH THAT POINTS NOWHERE (2026-12-17): four steps were watched on "scratch/<x>.log", read under the root, while the
+    #  logs were in the plans folder's scratch/; each read as stalled, and the wake never watched them. A relative path is read
+    #  under the root; one whose folder is not there but is under the plans folder is stored as that absolute path; else refused)
+    lg = o['log']
+    if not os.path.isabs(lg) and not os.path.isdir(os.path.dirname(os.path.join(ROOT, lg)) or ROOT):
+        alt = os.path.join(WB, lg)
+        if os.path.isdir(os.path.dirname(alt)): o['log'] = alt
+        else: die(f'--log {lg}: no folder {os.path.dirname(os.path.join(ROOT, lg))} (a relative log is read under {ROOT}); give a path whose folder exists')
     if 'quiet' in o and float(o['quiet']) > QUIET_MAX:
         die(f'--quiet {o["quiet"]} is longer than {QUIET_MAX} min: a stall would not show in time. Have the work log more often '
             f'(a mirror of a remote job\'s log counts: halo/mirror.sh)')
+
+
+END_LINE = re.compile(r'\b(ENDED|FAILED)\b|^\S+\s+DONE\b|^Traceback')
+
+
+def log_end(lp):
+    """the log's LAST line when it ends a job (ENDED, FAILED, a stamped DONE, a Traceback), else ''"""
+    try:
+        with open(lp, 'rb') as fh:
+            fh.seek(0, 2); fh.seek(max(0, fh.tell() - 2048)); lines = fh.read().decode('utf-8', 'replace').strip().splitlines()
+    except OSError: return ''
+    return lines[-1].strip() if lines and END_LINE.search(lines[-1].strip()) else ''
+
+
+def then_text(st):
+    return f"; then: {st['then']}" if st.get('then') else ''
 
 
 def agent_state(st, quiet=20):
@@ -591,6 +644,12 @@ def agent_state(st, quiet=20):
                     wt = blk.split('\n')[0].split(' ', 1)[1]
                     if os.path.exists(wt): newest = max(newest, os.path.getmtime(wt))
         if not newest: return 'quiet', f'its log {st["log"]} is not there'
+        # (A JOB THAT ENDED IS NOT RUNNING (2026-12-17): JUDGE8's training wrote "j8train2 ENDED 0" at 07:35Z and its step read as
+        #  running for hours, the Halo idle beside steps waiting on it. Once the step's agent has ended (or none is recorded), the
+        #  log's last line ending the job ends the step's run; while its agent lives, the agent reads its own log)
+        end = log_end(lp)
+        alive = st.get('agent_id') and not st.get('agent_ended')
+        if end and not alive: return 'ended', f'its job ended: "{end[:100]}"'
         q = (time.time() - newest) / 60
         if q > quiet: return 'quiet', f'its log has not grown for {int(q)} min'
         return 'running', ''
@@ -670,6 +729,7 @@ def main(a):
                 if tail: print(f'   last: {tail}')
                 if st.get('owns'): print(f"   owns {', '.join(st['owns'])}")
                 if st.get('brief'): print(f"   brief {st['brief']}")
+                if st.get('then'): print(f"   then {st['then']}")
         return
     if a and a[0] == 'inuse':
         # (DURABILITY: a landing removed a worktree under running plays, 2026-12-16 (work/fmeasure); wt.sh land asks this first)
@@ -762,7 +822,7 @@ def main(a):
             die(f'{a[0]} is NOT confirmed: it is not ready for the loop. Put right, then confirm again:\n{why}')
         L.setdefault('log', []).append({'t': time.strftime('%H:%M'), 'at': time.time(), 'text': f'Confirmed by the person: "{words}"; plan-check clean, ready for the loop.'}); save(L)
         print(f'{a[0]}: confirmed, and ready for the loop (plan-check clean)'); return
-    o, a = opts([x if x != '--add' else '--add=1' for x in a], {'group', 'note', 'commit', 'log', 'quiet', 'later', 'session', 'next', 'agent', 'task', 'machine', 'worktree', 'brief'} | set(_pj('WATCH') or {}))
+    o, a = opts([x if x != '--add' else '--add=1' for x in a], {'group', 'note', 'commit', 'log', 'quiet', 'later', 'session', 'next', 'agent', 'task', 'machine', 'worktree', 'brief', 'then', 'cap'} | set(_pj('WATCH') or {}))
     if '--add=1' in a: a.remove('--add=1'); o['add'] = '1'
     if not a: die(__doc__.split('\n\n')[-1])   # (a command with no plan named: its usage, never a traceback)
     L = load(a[0])
@@ -805,6 +865,24 @@ def main(a):
         if 'commit' in o: s['commit'] = o['commit']
         if a[2] != 'waiting': s.pop('waits', None)   # (a wait ends with the status: the next waiting says its own "on")
     elif cmd == 'note': step(L, a[1])['note'] = a[2]
+    elif cmd == 'then':
+        # (WHAT COMES WHEN A RUNNING STEP'S JOB ENDS (2026-12-17): the wake and the Stop hook say it with the end, so the next part
+        #  is not held only in a session's memory, where JUDGE8's part 2 sat for hours after its training ended)
+        if len(a) < 3 or not a[2].strip(): die('then <plan> <id> "<what to do when its job ends>"')
+        step(L, a[1])['then'] = a[2]
+    elif cmd == 'order':
+        # (THE STANDING ORDER (the person, 2026-12-17): the steps they ordered, worked in that order: when a machine frees, the
+        #  next step of it waiting for that machine is started without asking, and reported. Asked first, still: a step outside
+        #  it, Opus spend past the cap, a landing or a push)
+        if len(a) < 3: die('order <plan> "<ID,ID,...>" "<the person\'s words>" [--cap <USD of Opus spend a step may take unasked>]')
+        ids = [x.strip() for x in a[1].split(',') if x.strip()]
+        for x in ids: step(L, x)
+        if not a[2].strip(): die('the order carries the person\'s words')
+        L['order'] = [step(L, x)['id'] for x in ids]; L['order_words'] = a[2]; L['order_at'] = time.time()
+        if 'cap' in o:
+            try: L['spend_cap'] = float(o['cap'])
+            except ValueError: die('--cap takes a number of US dollars')
+        L.setdefault('log', []).append({'t': time.strftime('%H:%M'), 'at': time.time(), 'text': f"Standing order: {', '.join(L['order'])}" + (f" (Opus cap ${L['spend_cap']:g} a step)" if L.get('spend_cap') else '') + f': "{a[2][:160]}"'})
     elif cmd == 'detail': step(L, a[1])['detail'] = a[2]
     elif cmd == 'asked':
         s = step(L, a[1]); s['asked'] = time.time()
@@ -831,6 +909,7 @@ def main(a):
                 die(f'--agent takes <repo>:<branch> of the subagent\'s worktree (or none); {repo} has no branch "{br}"')
             s = step(L, a[1]); s['agent'] = {'repo': repo, 'branch': br, 'base': 'main'}
         s['watch'] = ''; s['log'] = o['log']; s['quiet'] = float(o.get('quiet') or 20)
+        if 'then' in o: s['then'] = o['then']
     elif cmd == 'watch':
         if 'session' in o:
             # (a child session's step: 'MacOS/claude --output-format stream-json' matched every Claude process on the Mac, this
@@ -855,6 +934,7 @@ def main(a):
             die(f"no live process matches {a[2]!r}: a watch matches the step's process (its script's name), not its log's text; "
                 f"--later 1 if it starts after")
         s = step(L, a[1]); s['watch'] = a[2]; s.pop('agent', None)
+        if 'then' in o: s['then'] = o['then']
         if 'log' in o: s['log'] = o['log']
         if 'quiet' in o: s['quiet'] = float(o['quiet'])
     elif cmd == 'wait':

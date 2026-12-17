@@ -46,12 +46,29 @@ printf 'Write the first thing.\n' > "$tmp/task.md"
 check 'brief' P brief demo S1 --task "$tmp/task.md" --log "$tmp/s1.log" --machine none
 has 'the brief carries the standing rules' 'MONITORABLE:.*s1\.log' cat "$PLANS_DIR/scratch/briefs/demo-S1.md"
 check 'watch (an agent with no worktree)' P watch demo S1 --agent none --log "$tmp/s1.log" --quiet 30
+mkdir -p "$PLANS_DIR/scratch/w"
+check 'a log relative to the plans folder is stored where it is' P watch demo S2 'no-such-job-xyz' --log scratch/w/s2.log --later 1
+has 'stored absolute' "\"log\": ?\"$PLANS_DIR/scratch/w/s2.log\"" cat "$PLANS_DIR/plans/demo.json"
+refuse 'a log whose folder is nowhere' P watch demo S2 'no-such-job-xyz' --log nowhere/s2.log --later 1
 refuse 'watch with too long a quiet' P watch demo S2 --agent none --log "$tmp/s2.log" --quiet 90
 refuse 'set running with no agent recorded' P set demo S1 running
 check 'agent' P agent demo S1 agent-0001
 echo "$(date -u +%FT%TZ) started" > "$tmp/s1.log"
 check 'set running' P set demo S1 running
 has 'running (the resume view)' 'demo S1: write the first thing' P running
+check 'then' P then demo S1 'land it, then start S2'
+has 'the resume view shows then' 'then land it, then start S2' P running
+echo "$(date -u +%FT%TZ) DONE: wrote it" >> "$tmp/s1.log"
+check 'a live agent reads its own end line: not yet ended' sh -c "! python3 '$T/bin/turn-end.py' --stale | grep -q 'S1 is running in its ledger'"
+check 'agent-ended (its job ended before)' P agent-ended agent-0001 'wrote it'
+has 'a job that ended is not running, and says its then' 'step S1 is running in its ledger but its job ended: .*DONE: wrote it.*THEN \(its own next part\): land it' python3 "$T/bin/turn-end.py" --stale
+echo "$(date -u +%FT%TZ) more work after the agent ended" >> "$tmp/s1.log"
+check 'an ended agent whose job still writes its log is still running' sh -c "! python3 '$T/bin/turn-end.py' --stale | grep -q 'S1 is running in its ledger\|S1 STALLED'"
+refuse 'order with a step the plan does not have' P order demo 'S1,ZZ' 'do these'
+refuse 'order without the person'"'"'s words' P order demo 'S2,S1' ''
+check 'order' P order demo 'S2,S1' 'do these, in this order' --cap 75
+has 'the order is in the ledger with its cap' '"order": ?\["S2", ?"S1"\].*"spend_cap": ?75' python3 -c "import json,os;print(json.dumps(json.load(open(os.environ['PLANS_DIR']+'/plans/demo.json'))))"
+has 'the order is in the Status log' 'Standing order: S2, S1 \(Opus cap \$75 a step\)' P md demo
 check 'owns a path' P owns demo S1 "path:$tmp/made"
 mkdir -p "$tmp/made"
 refuse 'set done while it owns something still there' P set demo S1 done 'wrote it'

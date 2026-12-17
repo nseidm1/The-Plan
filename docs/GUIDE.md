@@ -15,8 +15,14 @@ Everything needed to install, wire and run The Plan. The [README](../README.md) 
    ready to run.
 6. **Steps are watched.** Every running step has a progress log and a quiet limit (`plans.py watch`). A step whose
    process ended, or whose log went quiet past its limit, wakes the agent (`plans.py wake`); a step is set running only
-   once it is watched.
-7. **End clean.** A step registers what it starts that outlives a command (a server, a worktree, a path, a process:
+   once it is watched. A step's job that wrote its end line (`ENDED`, `FAILED`, a stamped `DONE`) is not running, even
+   while its log stays fresh; `plans.py then` records what comes after it, and the wake and the Stop hook say it.
+   The wake also returns when a machine frees for a step waiting on it, and when the machine guard changes (on the
+   change, not while it holds, so a guard that refuses for hours does not wake the agent on every arm).
+7. **Standing order.** `plans.py order` records the steps the console ordered and a spend cap. When a machine frees,
+   the next step of that order waiting on it is started without asking, and reported; a step outside the order, spend
+   past the cap, a landing or a push is still asked first.
+8. **End clean.** A step registers what it starts that outlives a command (a server, a worktree, a path, a process:
    `plans.py owns`), and cannot be set done while any of it is still there, unless it is released with a reason.
 
 The **Stop hook** (`bin/turn-end.py`) runs at the end of every agent turn. It reads the plans against the machine and holds
@@ -69,6 +75,8 @@ The plans folder can live anywhere: set `PLANS_DIR` to it. Every tool reads the 
 | `wait <name> <id> <on> "<why>"`                                | the step waits, on something the Stop hook can test                        |
 | `owns` / `release`                                             | what a step started and must leave clean / one kept on purpose, with why   |
 | `running`                                                      | every running step, its watch, its log's newest line: read after a restart |
+| `then <name> <id> "<what next>"`                               | what comes when the step's job ends                                        |
+| `order <name> "<ID,ID>" "<the console's words>" [--cap USD]`   | the standing order: worked as machines free, unasked                       |
 | `wake`                                                         | run in the background: returns when a watched step ends or goes quiet      |
 
 Work happens on branches, in worktrees, and lands as one commit:
