@@ -65,7 +65,7 @@ The plans folder can live anywhere: set `PLANS_DIR` to it. Every tool reads the 
 | Command                                                        | What it does                                                               |
 | -------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | `new <name> draft "<title>" --repos "<repo ...>"`              | a new plan, always a draft                                                 |
-| `add <name> <id> "<step>" [--group G]`                         | a step                                                                     |
+| `add <name> <id> "<step>" --needs R \| --waits ON --why W`     | a step, with what it runs on or waits on                                   |
 | `confirm <name> "<the console's words>"`                       | the plan is accepted; refused unless `plan-check.sh` passes                |
 | `show <name>` / `md <name>`                                    | its steps / its markdown, generated from the ledger                        |
 | `log <name> "<entry>"` / `next <name> "<text>"`                | a status entry / the plan's next step, in words                            |

@@ -13,7 +13,7 @@ bad() { n=$((n + 1)); fail=$((fail + 1)); echo "FAIL $1"; }
 R="$tmp/root/Demo"; mkdir -p "$R"; git -C "$R" init -q -b main
 git -C "$R" config user.email t@example.invalid; git -C "$R" config user.name T
 echo hi > "$R/a.txt"; git -C "$R" add -A; git -C "$R" commit -q -m First
-P new demo draft 'A demo plan' --repos Demo > /dev/null; P add demo S1 'first' > /dev/null; P confirm demo 'Yes, go.' > /dev/null; P state demo running > /dev/null
+P new demo draft 'A demo plan' --repos Demo > /dev/null; P add demo S1 'first' --needs person > /dev/null; P confirm demo 'Yes, go.' > /dev/null; P state demo running > /dev/null
 mkdir -p "$tmp/logs"; echo start > "$tmp/logs/s1.log"; echo task > "$tmp/task.md"
 P brief demo S1 --task "$tmp/task.md" --log "$tmp/logs/s1.log" --machine none > /dev/null
 P watch demo S1 --agent none --log "$tmp/logs/s1.log" > /dev/null
@@ -30,7 +30,7 @@ kill $LP; wait $LP 2>/dev/null; sleep 1
 if out="$(P set demo S1 done 'wrote it' 2>&1)"; then ok 'set done passes once the loop is stopped'; else bad "set done after stop: $out"; fi
 
 # (1b) a loop released with a reason does not refuse
-echo s > "$tmp/logs/s2.log"; P add demo S2 'second' > /dev/null; P brief demo S2 --task "$tmp/task.md" --log "$tmp/logs/s2.log" --machine none > /dev/null
+echo s > "$tmp/logs/s2.log"; P add demo S2 'second' --needs person > /dev/null; P brief demo S2 --task "$tmp/task.md" --log "$tmp/logs/s2.log" --machine none > /dev/null
 bash -c "until grep -q NEVER $tmp/logs/s2.log; do sleep 1; done" &
 LP=$!; sleep 1
 P release demo S2 "pid:$LP" 'kept on purpose' > /dev/null
@@ -43,7 +43,7 @@ git -C "$R" worktree add -q -b work/free "$tmp/root/.worktrees/free/Demo"
 git -C "$R" worktree add -q -b work/mine "$tmp/root/.worktrees/mine/Demo"
 echo y > "$tmp/root/.worktrees/free/Demo/c.txt"; git -C "$tmp/root/.worktrees/free/Demo" add c.txt; git -C "$tmp/root/.worktrees/free/Demo" commit -qm 'one of its own'
 echo x > "$tmp/root/.worktrees/free/Demo/b.txt"
-P add demo S3 'third' > /dev/null; P owns demo S3 worktree:mine > /dev/null
+P add demo S3 'third' --needs person > /dev/null; P owns demo S3 worktree:mine > /dev/null
 out="$(python3 "$T/bin/turn-end.py" --stale 2>&1)"
 if printf '%s' "$out" | grep -q 'worktree free/Demo is owned by no step.*: 1 commit(s) of its own, uncommitted changes'; then ok 'an unowned worktree is listed, with its state'; else bad "unowned worktree not listed: $out"; fi
 if printf '%s' "$out" | grep -q 'worktree mine/Demo'; then bad 'an owned worktree was listed'; else ok 'an owned worktree is not listed'; fi

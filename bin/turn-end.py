@@ -333,7 +333,7 @@ def ledger_view(ps):
             on = st.get('waits')
             if not on:
                 v['waits'].append(f"{n}: step {st['id']} is waiting with nothing the check can test: plans.py wait {n} {st['id']} "
-                                  f"<{ON}|plan:step|plan:name> '<why>'"); continue
+                                  f"<{ON}|plan:step|plan:name> '<why>'" + (f" ({standing(v, st['id'])} once it says what it waits on)" if standing(v, st['id']) else '')); continue
             for x in on:
                 if x in pool and has(x):
                     v['waits'].append(f"{n}: step {st['id']} waits on {x}, which is free now: " + (standing(v, st['id']) or "start it, or wait on what really holds it"))
@@ -346,7 +346,11 @@ def ledger_view(ps):
                     pn, sid = x.split(':', 1)
                     t = next((y for y in (allp.get(pn) or {}).get('steps') or [] if y['id'].lower() == sid.lower()), None)
                     if t is None: v['waits'].append(f"{n}: step {st['id']} waits on {x}, which no ledger has: name a real step")
-                    elif t.get('status') in ('done', 'dropped'): v['waits'].append(f"{n}: step {st['id']} waits on {x}, which is {t['status']}: its wait is over")
+                    elif t.get('status') in ('done', 'dropped'):
+                        so = standing(v, st['id'])
+                        v['waits'].append(f"{n}: step {st['id']} waits on {x}, which is {t['status']}: its wait is over" + (
+                            f"; {so} once what it needs is free (plans.py needs {n} {st['id']} <{ON}>, then it is handed a free machine)" if so else
+                            f": plans.py needs {n} {st['id']} <{ON}> (what it runs on), or wait on what really holds it"))
     return views
 
 
@@ -436,6 +440,7 @@ def stale():
             if s.get('status') != 'running' or time.time() - s.get('at', 0) < 2 * 3600: continue
             w = s.get('watch')
             if w and re.search(w, ps): continue
+            if s.get('agent') and step_live(s, ps)[0] == 'driven': continue   # (a subagent's step lives on its log, 2026-12-17)
             out.append(f"{n}: step {s['id']} running {ago(s.get('at', 0))} untouched and no live process covers it"
                        + (f' (watch {w!r} matches none)' if w else ' (no watch set: plans.py watch)') + ': update it')
     return out + leftover_problems()

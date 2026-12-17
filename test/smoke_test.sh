@@ -30,8 +30,12 @@ echo hi > "$R/a.txt"; git -C "$R" add -A; git -C "$R" commit -q -m 'First'
 refuse 'new needs --repos' P new demo
 check 'new' P new demo draft 'A demo plan' --repos Demo
 has 'the list shows it, numbered' '^ 1\. demo +draft' P
-check 'add' P add demo S1 'write the first thing' --group 'Stage 1'
-check 'add another' P add demo S2 'write the second thing'
+refuse 'add with neither needs nor waits' P add demo S0 'nothing said'
+refuse 'add with waits and no why' P add demo S0 'nothing said' --waits person
+refuse 'add with a need that is no resource' P add demo S0 'nothing said' --needs spaceship
+check 'add' P add demo S1 'write the first thing' --group 'Stage 1' --needs person
+check 'add another' P add demo S2 'write the second thing' --waits demo:S1 --why 'it builds on S1'
+has 'add --waits records the wait' 'S2 +waiting .*waits on demo:S1' P show demo
 refuse 'add running' P add demo S3 'third' running
 refuse 'state running on a draft' P state demo running
 check 'confirm (plan-check.sh passes)' P confirm demo 'Yes, go.'

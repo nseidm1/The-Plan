@@ -18,8 +18,8 @@ R="$tmp/root/Demo"; mkdir -p "$R"; git -C "$R" init -q -b main
 git -C "$R" config user.email test@example.invalid; git -C "$R" config user.name Test
 echo hi > "$R/a.txt"; git -C "$R" add -A; git -C "$R" commit -q -m 'First'
 check 'new' P new demo draft 'Demo' --repos Demo
-check 'add' P add demo J1 'build on the box'
-check 'add' P add demo L1 'work here'
+check 'add' P add demo J1 'build on the box' --needs box
+check 'add' P add demo L1 'work here' --needs local
 check 'needs a project resource' P needs demo J1 box
 refuse 'needs a resource no project names' env PLANS_PROJECT=none python3 "$T/bin/plans.py" needs demo J1 box
 check 'owns a project kind' P owns demo J1 job:job-zz

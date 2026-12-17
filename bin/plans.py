@@ -34,7 +34,9 @@ A ledger: {"plan": "speed", "file": "PLAN-speed.md", "state": "running", "next":
   python3 plans.py absorb <name>                    a hand edit of PLAN-<name>.md (title, words, Status, Next) back into the ledger
   python3 plans.py detail <name> <id> "<prose>"     a step's own words, shown under it in the generated .md
   python3 plans.py migrate                          once: every PLAN-*.md into its ledger
-  python3 plans.py add <name> <id> "<step>" [status] [--group G] [--note N]
+  python3 plans.py add <name> <id> "<step>" [status] (--needs <res>[,...] | --waits <on> --why "<why>") [--group G] [--note N]
+                                                    a pending or waiting step says what it needs or waits on, so a free
+                                                    machine is handed to it (refused without, 2026-12-17)
   python3 plans.py set <name> <id> <status> [note] [--commit SHA]
   python3 plans.py note <name> <id> "<note>"
   python3 plans.py then <name> <id> "<what next>"   WHAT COMES WHEN ITS JOB ENDS (also watch ... --then): the wake and the Stop
@@ -826,7 +828,7 @@ def main(a):
             die(f'{a[0]} is NOT confirmed: it is not ready for the loop. Put right, then confirm again:\n{why}')
         L.setdefault('log', []).append({'t': time.strftime('%H:%M'), 'at': time.time(), 'text': f'Confirmed by the person: "{words}"; plan-check clean, ready for the loop.'}); save(L)
         print(f'{a[0]}: confirmed, and ready for the loop (plan-check clean)'); return
-    o, a = opts([x if x != '--add' else '--add=1' for x in a], {'group', 'note', 'commit', 'log', 'quiet', 'later', 'session', 'next', 'agent', 'task', 'machine', 'worktree', 'brief', 'then', 'cap'} | set(_pj('WATCH') or {}))
+    o, a = opts([x if x != '--add' else '--add=1' for x in a], {'group', 'note', 'commit', 'log', 'quiet', 'later', 'session', 'next', 'agent', 'task', 'machine', 'worktree', 'brief', 'then', 'cap', 'needs', 'waits', 'why'} | set(_pj('WATCH') or {}))
     if '--add=1' in a: a.remove('--add=1'); o['add'] = '1'
     if not a: die(__doc__.split('\n\n')[-1])   # (a command with no plan named: its usage, never a traceback)
     L = load(a[0])
@@ -834,10 +836,28 @@ def main(a):
         sid, text = a[1], a[2]; status = a[3] if len(a) > 3 else 'pending'
         if status not in STEP_STATUSES: die('status is one of ' + ', '.join(STEP_STATUSES))
         if any(s['id'].lower() == sid.lower() for s in L['steps']): die(f'{L["plan"]} has a step "{sid}" already')
+        # (A STEP SAYS WHAT IT NEEDS OR WAITS ON WHEN IT IS ADDED (2026-12-17): seven steps were added with neither, so no free
+        #  machine was ever handed to them and the check could only say "waiting with nothing the check can test" once a turn)
+        if status in ('pending', 'waiting') and not (o.get('needs') or o.get('waits')):
+            die(f'add says what the step needs or waits on: --needs <{"|".join(RESOURCES)}>[,...] (a machine or the person), '
+                f'or --waits <{"|".join(RESOURCES)}|<plan>:<step>|plan:<plan>> --why "<why>"')
+        if o.get('waits') and not (o.get('why') or '').strip(): die('--waits needs its --why, in words')
         if status == 'running': die(f'a step is added pending or waiting, then watched (plans.py watch ... --log <its progress log>), then set running: '
                                      f'ANY ACTIVE PLAN WORK MUST BE MONITORABLE')
-        L['steps'].append({'id': sid, 'step': text, 'status': status, 'note': o.get('note', ''), 'commit': o.get('commit', ''),
-                           'group': o.get('group', ''), 'at': time.time()})
+        st_ = {'id': sid, 'step': text, 'status': status, 'note': o.get('note', ''), 'commit': o.get('commit', ''),
+               'group': o.get('group', ''), 'at': time.time()}
+        if o.get('needs'):
+            nd = [x.strip() for x in o['needs'].split(',') if x.strip()]
+            bad = [x for x in nd if x not in RESOURCES]
+            if bad: die(f'--needs takes {", ".join(RESOURCES)}, not {", ".join(bad)}')
+            st_['needs'] = nd
+        if o.get('waits'):
+            on = [x for x in o['waits'].split(',') if x]
+            for x in on:
+                if not (x in RESOURCES or re.fullmatch(r'plan:[a-z0-9-]+|[a-z0-9-]+:[A-Za-z0-9-]+', x)):
+                    die(f'--waits is {" | ".join(RESOURCES)} | <plan>:<step> | plan:<plan>, not "{x}"')
+            st_['status'] = 'waiting'; st_['waits'] = on; st_['note'] = o['why']
+        L['steps'].append(st_)
     elif cmd == 'set':
         s = step(L, a[1])
         if a[2] not in STEP_STATUSES: die('status is one of ' + ', '.join(STEP_STATUSES))
