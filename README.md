@@ -35,6 +35,49 @@ PLANS_DIR=examples/plans python3 bin/serve.py    # open http://127.0.0.1:8765/
 
 Python 3 and Bash only: nothing to install, no build step.
 
+## Talking to the agent
+
+You steer in plain words; the agent keeps the plan's ledger in step with what you say. A few phrasings that work well:
+
+**Start and shape a plan**
+
+- _"Make a plan to ship offline sync"_: the agent drafts the goal, what exists, the rules, and stages of steps, each with
+  how it is checked. Nothing runs yet.
+- _"Split stage 2"_, _"drop the export step"_, _"add a step to measure battery first"_: the draft changes; ask to see it
+  again whenever you like.
+- _"Yes, go"_ (or any clear acceptance, in your own words): the plan is confirmed with your words recorded, and work
+  starts.
+
+**Set the order and the limits**
+
+- _"Do A first, then B, then C"_: this becomes the **standing order**. When a machine frees, the next step of it that can
+  run there starts without asking, and the agent tells you it started.
+- _"Keep paid spend under $75 a step"_: a cap; past it the agent asks first.
+- _"Land and enable changes more aggressively"_ or _"ask me before anything lands"_: how much the agent may land on its
+  own. Pushing is always yours.
+- _"Treat my bars as trade-offs, not gates"_: speed, quality and cost targets are weighed against each other instead of
+  each one blocking.
+
+**Check in**
+
+- _"Status?"_: what runs on which machine, how far each step is, what finished and what it found.
+- _"What's next?"_ or _"why is the box idle?"_: what the plan would start next and what holds it.
+- _"Is X still going?"_: the agent reads the step's log and process, not its memory.
+
+**Change course**
+
+- _"Start X now"_ or _"start X and Y too"_: run steps now, on whatever is free.
+- _"Pause X"_, _"drop X"_, _"wait on X until the box is free"_: the step's status changes, with your reason.
+- _"X is a big deal"_ or _"we'll trade speed for quality here"_: a direction. The agent records it as a standing rule and
+  turns it into steps.
+- _"Do a hygiene pass"_: what started and was never cleaned up, and the disk it holds, is found and freed or explained.
+
+**What the agent brings back to you**
+
+- A finding with a follow-up becomes a plan step, so a recommendation is never lost in a reply.
+- A question you need to answer is asked once, with a recommended option, and the step waits on you.
+- Every step ends clean: what it started is stopped, or kept with a stated reason.
+
 ## For AI agents setting it up
 
 Point your agent at these:
