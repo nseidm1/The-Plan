@@ -39,6 +39,9 @@ A ledger: {"plan": "speed", "file": "PLAN-speed.md", "state": "running", "next":
                                                     machine is handed to it (refused without, 2026-12-17)
   python3 plans.py set <name> <id> <status> [note] [--commit SHA]
   python3 plans.py note <name> <id> "<note>"
+  python3 plans.py rule <name> "<the direction, in the words it was given>"   A DIRECTION IS A RULE OF THE PLAN (2026-12-17):
+                                                    kept in the ledger, shown in the plan file, carried by every agent brief.
+                                                    plans.py rules <name> lists them (and the standing order); unrule <name> <n>
   python3 plans.py then <name> <id> "<what next>"   WHAT COMES WHEN ITS JOB ENDS (also watch ... --then): the wake and the Stop
                                                     hook say it with the end (2026-12-17)
   python3 plans.py order <name> "<ID,ID,...>" "<the person's words>" [--cap <USD>]   THE STANDING ORDER (the person, 2026-12-17):
@@ -263,6 +266,11 @@ GLYPHS = {'done': 'x', 'running': '>', 'waiting': '~', 'blocked': '!', 'pending'
 def gen_md(L):
     n = L['plan']; out = [(f"# {L['num']}. " if L.get('num') else '# ') + (L.get('title') or 'PLAN-' + n)]
     if L.get('body'): out += ['', L['body']]
+    if L.get('rules') or L.get('order'):
+        out += ['', f'## Rules (generated: plans.py rule {n} "<words>")']
+        out += [f"{i}. {r['date']}: \"{r['words']}\"" for i, r in enumerate(L.get('rules') or [], 1)]
+        if L.get('order'):
+            out.append(f"- Standing order: {', '.join(L['order'])}" + (f" (paid spend cap ${L['spend_cap']:g} a step)" if L.get('spend_cap') else ''))
     if L.get('steps'):
         out += ['', f"## Progress (generated: plans.py show {n})"]
         for s in L['steps']:
@@ -581,12 +589,20 @@ def brief_rules(plan, sid, log, machine, wt):
     scope = BRIEF_SCOPE.format(root=ROOT, land=land)
     extra = ''.join(f"{m} {t.format(P=P, wb=WB, root=ROOT, machine=machine, plan=plan, sid=sid, log=log)}\n" for m, t in BRIEF_RULES)
     kinds = ' | '.join(f'{k}:{OWN_LABELS.get(k, "<what>")}' for k in OWN_KINDS)
+    try: Lp = load(plan)
+    except SystemExit: Lp = {}
+    rl = Lp.get('rules') or []
+    direction = ('DIRECTION (the plan\'s rules, in the words they were given; they outrank your own defaults): '
+                 + ' | '.join(f"{r['date']}: \"{r['words']}\"" for r in rl)
+                 + (f" | standing order: {', '.join(Lp['order'])}" if Lp.get('order') else '')
+                 + (f" | paid spend cap ${Lp['spend_cap']:g} a step: stop and report before passing it" if Lp.get('spend_cap') else '') + '\n') if rl or Lp.get('order') else ''
     return f"""
 ---- STANDING RULES (plan {plan}, step {sid}; written by plans.py brief) ----
 SCOPE: {scope}
 MONITORABLE: append a timestamped line (date -u +%Y-%m-%dT%H:%M:%SZ) to {log} at each meaningful step and at least every 15 minutes, also while a long job runs (what runs, how far, spend so far). The plan watches that file; quiet past the step's limit reads as stalled.
 WAITING: a long job (a queue of plays, a benchmark, a training run, a build) runs as a script in the background that writes its own progress lines and, last, an end line (DONE, or the error). Wait on it with ONE background command that returns only when that end line or a failure appears (an until-loop on the log, or the job runner's wait), then end your turn while it runs. Never wait with repeated short checks or sleeps: every wakeup costs a whole turn of context.
-{extra}HYGIENE: register everything you start that outlives a command, the moment it exists: {P} owns {plan} {sid} {kinds}. Stop and remove it before you end; one that must stay is released with its reason: {P} release {plan} {sid} <kind>:<what> "<why>". The step cannot be set done while anything it owns is still there.
+{direction}{extra}RECOMMEND: a follow-up you recommend is a line of its own in your report, named so it can become a plan step; never leave one only in prose.
+HYGIENE: register everything you start that outlives a command, the moment it exists: {P} owns {plan} {sid} {kinds}. Stop and remove it before you end; one that must stay is released with its reason: {P} release {plan} {sid} <kind>:<what> "<why>". The step cannot be set done while anything it owns is still there.
 MEASURE: never quote a number from an unfinished run; give n and spread (se or a 95% interval); time or measure the unchanged thing twice where noise matters; say the spend.
 END: {P} set {plan} {sid} done "<one-line result>" (or failed "<why>"); retry once on FileNotFoundError on plans.json.tmp. Your final message is the report: plain English, numbers with n and spread, what landed (commit) or not, what you recommend next.
 """
@@ -682,7 +698,7 @@ def agent_state(st, quiet=20):
     return 'running', ''
 
 
-READ_ONLY = ('wake', 'show', 'md', 'export', 'running', 'inuse', 'log-tail') + tuple(_pj('READ_ONLY_COMMANDS') or ())
+READ_ONLY = ('wake', 'rules', 'show', 'md', 'export', 'running', 'inuse', 'log-tail') + tuple(_pj('READ_ONLY_COMMANDS') or ())
 
 
 def lock():
@@ -720,6 +736,13 @@ def main(a):
             if ch: save(L)
         print('agent ended; its steps: ' + (', '.join(hit) or 'none recorded'))
         for l in left: print(l)
+        return
+    if a and a[0] == 'rules':
+        if len(a) < 2: die('rules <plan>')
+        L = load(a[1])
+        for i, r in enumerate(L.get('rules') or [], 1): print(f"{i}. {r['date']} \"{r['words']}\"")
+        if L.get('order'): print(f"standing order: {', '.join(L['order'])}" + (f"; Opus cap ${L['spend_cap']:g} a step" if L.get('spend_cap') else ''))
+        if not L.get('rules') and not L.get('order'): print('no rules and no standing order')
         return
     if a and a[0] == 'running':
         # (THE RESUME VIEW: after a context reset, every running step with its watch, the newest line of its log, what it owns and its
@@ -895,6 +918,20 @@ def main(a):
         if 'commit' in o: s['commit'] = o['commit']
         if a[2] != 'waiting': s.pop('waits', None)   # (a wait ends with the status: the next waiting says its own "on")
     elif cmd == 'note': step(L, a[1])['note'] = a[2]
+    elif cmd == 'rule':
+        # (A DIRECTION IS A RULE OF THE PLAN, IN THE WORDS IT WAS GIVEN (2026-12-17): "treat my bars as trade-offs", "land more
+        #  aggressively", "quality on the surface, speed in the engine" lived in one project's notes, so an agent briefed from
+        #  this plan never saw them. Kept in the ledger, shown in the plan file, carried by every agent brief)
+        words = ' '.join(' '.join(a[1:]).split())
+        if not words: die('rule <plan> "<the direction, in the words it was given>"')
+        if len(words) > 600: die('a rule is a direction, at most 600 characters: say the rest in the plan\'s words')
+        L.setdefault('rules', []).append({'at': time.time(), 'date': time.strftime('%Y-%m-%d'), 'words': words})
+        L.setdefault('log', []).append({'t': time.strftime('%H:%M'), 'at': time.time(), 'text': f'Rule: "{words[:200]}"'})
+    elif cmd == 'unrule':
+        rs = L.get('rules') or []
+        try: i = int(a[1]) - 1; gone = rs.pop(i)
+        except (IndexError, ValueError): die(f'unrule <plan> <n>: the rule\'s number in plans.py rules {L["plan"]} (1 to {len(rs)})')
+        L.setdefault('log', []).append({'t': time.strftime('%H:%M'), 'at': time.time(), 'text': f'Rule withdrawn: "{gone["words"][:200]}"'})
     elif cmd == 'then':
         # (WHAT COMES WHEN A RUNNING STEP'S JOB ENDS (2026-12-17): the wake and the Stop hook say it with the end, so the next part
         #  is not held only in a session's memory, where JUDGE8's part 2 sat for hours after its training ended)

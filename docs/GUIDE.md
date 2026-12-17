@@ -76,6 +76,7 @@ The plans folder can live anywhere: set `PLANS_DIR` to it. Every tool reads the 
 | `wait <name> <id> <on> "<why>"`                                | the step waits, on something the Stop hook can test                        |
 | `owns` / `release`                                             | what a step started and must leave clean / one kept on purpose, with why   |
 | `running`                                                      | every running step, its watch, its log's newest line: read after a restart |
+| `rule <name> "<words>"` / `rules <name>` / `unrule <name> <n>` | a direction, kept in the ledger and carried by every brief                 |
 | `then <name> <id> "<what next>"`                               | what comes when the step's job ends                                        |
 | `order <name> "<ID,ID>" "<the console's words>" [--cap USD]`   | the standing order: worked as machines free, unasked                       |
 | `wake`                                                         | run in the background: returns when a watched step ends or goes quiet      |
@@ -90,6 +91,26 @@ bash The-Plan/bin/wt.sh land YourRepo index "Search finds documents by meaning" 
 `wt.sh land` runs the repository's checks in the worktree (`.workbench/commits/<repo>/check.sh`, where there is one),
 refuses a title or description that is not fit for a public repository, and squashes the branch into one commit. It never
 pushes.
+
+## When the console says ...
+
+What an agent does with each kind of instruction in the README's "Talking to the agent". The instruction's own words are
+what gets recorded, never a paraphrase.
+
+| The console says                                                                        | The agent runs                                                                                 |
+| --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| "Make a plan to ..."                                                                    | `new <name> draft "<title>" --repos "..."`, then `add` each step with `--needs` or `--waits`   |
+| "Yes, go" (any clear acceptance)                                                        | `confirm <name> "<their words>"` (refused unless `plan-check.sh` passes)                       |
+| "Do A, then B, then C"                                                                  | `order <name> "A,B,C" "<their words>"`                                                         |
+| "Keep paid spend under $N a step"                                                       | `order <name> ... --cap N` (the order and cap are written together)                            |
+| A direction: "land more aggressively", "treat my bars as trade-offs", "X is a big deal" | `rule <name> "<their words>"`, then `add` the steps it implies                                 |
+| "Start X now"                                                                           | `brief`, launch the agent, `agent`, `watch`, `set X running`                                   |
+| "Pause X", "drop X", "wait on X until ..."                                              | `wait <name> X <on> "<why>"`, or `set X dropped "<why>"`                                       |
+| "Status?", "Is X still going?"                                                          | `running` and each step's log, never memory                                                    |
+| "Do a hygiene pass"                                                                     | the owned and left-behind things the Stop hook names: stop, remove, or `release` with a reason |
+| A finding worth following up (the agent's own)                                          | `add` it as a step; never leave it only in a reply                                             |
+
+Withdraw a rule with `unrule <name> <n>` when the console withdraws it; `rules <name>` lists them with the standing order.
 
 ## Wiring the Stop hook
 

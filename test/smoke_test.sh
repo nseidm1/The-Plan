@@ -71,6 +71,16 @@ check 'an ended agent whose job still writes its log is still running' sh -c "! 
 refuse 'order with a step the plan does not have' P order demo 'S1,ZZ' 'do these'
 refuse 'order without the person'"'"'s words' P order demo 'S2,S1' ''
 check 'order' P order demo 'S2,S1' 'do these, in this order' --cap 75
+refuse 'a rule needs its words' P rule demo ''
+check 'rule' P rule demo 'Treat my bars as trade-offs, not gates'
+has 'rules lists it with the order' '^1\. [0-9-]+ "Treat my bars as trade-offs, not gates"' P rules demo
+has 'rules shows the standing order and cap' 'standing order: S2, S1; Opus cap \$75' P rules demo
+has 'the plan file shows the rules' '^1\. [0-9-]+: "Treat my bars as trade-offs, not gates"' P md demo
+check 'a brief after the rule' P brief demo S2 --task "$tmp/task.md" --log "$tmp/s2b.log" --machine none
+has 'every brief carries the rules and the order' 'DIRECTION .*Treat my bars as trade-offs, not gates.*standing order: S2, S1.*cap \$75' cat "$PLANS_DIR/scratch/briefs/demo-S2.md"
+has 'every brief says a recommendation becomes a step' '^RECOMMEND: ' cat "$PLANS_DIR/scratch/briefs/demo-S2.md"
+check 'unrule' P unrule demo 1
+has 'withdrawn' 'no rules|standing order' P rules demo
 has 'the order is in the ledger with its cap' '"order": ?\["S2", ?"S1"\].*"spend_cap": ?75' python3 -c "import json,os;print(json.dumps(json.load(open(os.environ['PLANS_DIR']+'/plans/demo.json'))))"
 has 'the order is in the Status log' 'Standing order: S2, S1 \(Opus cap \$75 a step\)' P md demo
 check 'owns a path' P owns demo S1 "path:$tmp/made"
