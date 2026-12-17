@@ -654,6 +654,21 @@ def then_text(st):
     return f"; then: {st['then']}" if st.get('then') else ''
 
 
+def launched(L, s):
+    """A LAUNCH SAYS ITSELF (the person, 2026-12-17: "Plan 25 says nothing is going on now? I'm counting on you and The-Plan to
+    express state well given how fast you're iterating."): three steps ran for an hour as pending/waiting because their agents were
+    recorded and watched but never set running, and the Next line, older than no step change, was never flagged stale. A step whose
+    agent is recorded (not ended) and watched with a log is RUNNING, set here by whichever of agent / watch --agent comes second; its
+    changed time makes turn-end.py's (7) ask for a fresh Next line"""
+    if s.get('status') not in ('pending', 'waiting') or not s.get('agent_id') or s.get('agent_ended') or not s.get('log'): return
+    if _pj('GUARD_RESOURCE') in (s.get('needs') or []) or not s.get('needs'):
+        g = guard()
+        if g: print(f'{s["id"]} launched but not set running: {g}', file=sys.stderr); return
+    now = time.time(); s['status'] = 'running'; s['at'] = now; s.pop('waits', None)
+    L.setdefault('log', []).append({'t': time.strftime('%H:%M'), 'at': now, 'text': f"{s['id']} running: agent {s['agent_id']}"})
+    print(f'{s["id"]} running (agent {s["agent_id"]}); rewrite the Next line: plans.py next {L["plan"]} "<who runs where, what is next>"')
+
+
 def agent_state(st, quiet=20):
     """(state, why) of a step a SUBAGENT works (plans.py watch <plan> <id> --agent <repo>:<branch>), the one reading the Stop hook
     and the wake share: 'ended' once the branch has a commit of its own (a subagent commits when it is done), 'quiet' when its
@@ -977,6 +992,7 @@ def main(a):
             s = step(L, a[1]); s['agent'] = {'repo': repo, 'branch': br, 'base': 'main'}
         s['watch'] = ''; s['log'] = o['log']; s['quiet'] = float(o.get('quiet') or 20)
         if 'then' in o: s['then'] = o['then']
+        launched(L, s)
     elif cmd == 'watch':
         if 'session' in o:
             # (a child session's step: 'MacOS/claude --output-format stream-json' matched every Claude process on the Mac, this
@@ -1036,6 +1052,7 @@ def main(a):
         if s.get('agent_id') and s['agent_id'] != aid and not s.get('agent_ended'):
             die(f'{s["id"]} is already worked by agent {s["agent_id"]}, not ended: plans.py agent-ended {s["agent_id"]} first')
         s['agent_id'] = aid; s['agent_at'] = time.time(); s.pop('agent_ended', None)
+        launched(L, s)
     elif cmd == 'owns':
         # (HYGIENE: what a step started and must leave clean: server:<port> worktree:<name> path:<path> pid:<pid>, and the project's kinds)
         rs = [x for x in a[2:] if x]

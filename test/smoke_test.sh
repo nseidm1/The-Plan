@@ -57,6 +57,7 @@ refuse 'a log whose folder is nowhere' P watch demo S2 'no-such-job-xyz' --log n
 refuse 'watch with too long a quiet' P watch demo S2 --agent none --log "$tmp/s2.log" --quiet 90
 refuse 'set running with no agent recorded' P set demo S1 running
 check 'agent' P agent demo S1 agent-0001
+has 'a recorded, watched agent step is running by itself (a launch says itself)' 'S1 +running' P show demo
 echo "$(date -u +%FT%TZ) started" > "$tmp/s1.log"
 check 'set running' P set demo S1 running
 has 'running (the resume view)' 'demo S1: write the first thing' P running
