@@ -435,7 +435,13 @@ def wake(a):
         #  unarmed and nothing else could wake it, 2026-12-16. And only clear -> refusing, held two checks: at the floor it flipped
         #  both ways every few minutes, 2026-12-17; a machine that frees wakes through the step waiting on it, not the guard)
         bad = bool(g) and not g0
-        if bad and held_bad: print(_pj('GUARD_WAKE', 'WAKE: {g}').format(g=g)); return
+        # (AT MOST ONE GUARD WAKE AN HOUR (2026-12-17): at the floor the guard cleared and refused again every half hour while
+        #  every step held back as its brief says, so each wake was a turn spent on nothing to do)
+        stamp = os.path.join(WB, '.guard-woke')
+        recent = os.path.exists(stamp) and time.time() - os.path.getmtime(stamp) < 3600
+        if bad and held_bad and not recent:
+            open(stamp, 'w').write(str(time.time()))
+            print(_pj('GUARD_WAKE', 'WAKE: {g}').format(g=g)); return
         held_bad = bad
         if not g: g0 = False
         if n % 3 == 0:
