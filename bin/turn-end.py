@@ -304,6 +304,12 @@ def ledger_view(ps):
                 (v['driven'] if k != 'stalled' else v['stalled']).append(st['id'] if k != 'stalled' else (st['id'], why))
                 if k == 'nolog': v['nolog'].append(st['id'])
                 if st.get('needs'): claim([r for r in st['needs'] if r not in SHARED + MULTI])   # (one it holds is not free already)
+                # (A RUNNING STEP HOLDS ITS PHONE TOO, the one its words name, else the first free one (2026-12-17): a phone was read free
+                #  between a step's start and its first adb command, and offered to the next phone step in the order)
+                for r in (st.get('needs') or []):
+                    if r in MULTI and pool.get(r):
+                        x = next((y for y in pool[r] if re.search(rf'\b{re.escape(y)}\b', st.get('step', ''), re.I)), pool[r][0])
+                        pool[r] = [y for y in pool[r] if y != x]
         views.append(v)
     for L, v in zip(Ls, views):   # (then each workable step, in rank, takes what is free)
         steps = L.get('steps') or []
