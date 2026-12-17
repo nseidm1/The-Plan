@@ -422,16 +422,20 @@ def wake(a):
     g0 = bool(guard())
     print(f"WAKE armed over {', '.join(sorted(live)) or 'no running step'}; also on a machine freeing for a waiting step, a step "
           f"ending, and the swap guard changing (it {'refuses' if g0 else 'is clear'} now)", flush=True)
-    n = 0
+    n = 0; held_bad = False
     while time.time() - t0 < mx:
         time.sleep(20); n += 1
         now = watched()
         changed = [f'{k}: {now.get(k, "no longer running in its ledger")}' for k in sorted(live) if now.get(k) != 'running']
         if changed: print('WAKE: ' + '; '.join(changed)); return
         g = guard()
-        if bool(g) != g0:   # (EDGE, NOT LEVEL: a level guard woke the session every time it was armed while the Mac paged, so the
-            # wake was left unarmed and nothing else could wake it, 2026-12-16)
-            print(_pj('GUARD_WAKE', 'WAKE: {g}').format(g=g) if g else 'WAKE: the swap guard is clear again'); return
+        # (EDGE, NOT LEVEL: a level guard woke the session every time it was armed while the Mac paged, so the wake was left
+        #  unarmed and nothing else could wake it, 2026-12-16. And only clear -> refusing, held two checks: at the floor it flipped
+        #  both ways every few minutes, 2026-12-17; a machine that frees wakes through the step waiting on it, not the guard)
+        bad = bool(g) and not g0
+        if bad and held_bad: print(_pj('GUARD_WAKE', 'WAKE: {g}').format(g=g)); return
+        held_bad = bad
+        if not g: g0 = False
         if n % 3 == 0:
             new = [v for k, v in problems().items() if k not in base]
             if new: print('WAKE: ' + ' | '.join(new)); return
