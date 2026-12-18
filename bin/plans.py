@@ -100,6 +100,10 @@ A ledger: {"plan": "speed", "file": "PLAN-speed.md", "state": "running", "next":
                                                     is done or dropped), plan:<plan> (flagged once that plan is done), person
                                                     (must be asked, AskUserQuestion naming the id, since the step last changed).
                                                     A wait writes its own Status entry; --next "<text>" writes the Next line too
+                                                    A MACHINE WAIT COUNTS ONLY WHILE A RUNNING STEP HOLDS THE MACHINE (its machine field, a need of
+                                                    it, or a job it owns there, its watch live): a wait on an idle machine is shown at every wake
+                                                    and in running/show, with one use line per machine, and blocks the turn (turn-end.py) until the
+                                                    step is set pending or the wait is said again with this command
   python3 plans.py needs <name> <id> <res>[,<res>]   what a step needs to be worked: person, or a resource the project file
                                                     names (RESOURCES). turn-end.py's idle check: EVERY pending or not-running
                                                     step whose needs are free blocks a turn end; each free resource goes to one
@@ -369,6 +373,76 @@ def line(p):
             + (f", blocked {c['blocked']}" if c['blocked'] else '') + (f" · next: {p['next'][:90]}" if p['next'] else ''))
 
 
+ACTIVE_PLANS = ('confirmed', 'running', 'paused')
+MACHINES = tuple(r for r in RESOURCES if r != 'person')
+
+
+def step_holds(st, m):
+    """does a RUNNING step hold the machine m? its machine field, a need of it, or a job it owns there (halo:, halopath:,
+    haloport: hold the halo; phone: the phone; a server: the mac). A live process its watch names is read by the caller (live)"""
+    if st.get('machine') == m or m in (st.get('needs') or []): return True
+    return any(k == m or (k.startswith(m) and k != m) or (m == 'mac' and k == 'server')
+               for k in (r.partition(':')[0] for r in st.get('owns') or []))
+
+
+def all_ledgers():
+    out = []
+    for lp in sorted(glob.glob(os.path.join(LEDGERS, '*.json'))):
+        try: L = json.load(open(lp))
+        except (OSError, ValueError): continue
+        if L.get('state') in ACTIVE_PLANS: out.append(L)
+    return out
+
+
+def watch_live(ps):
+    """live(st) for a running step: its watch matches a process (a subagent's step, or one with no watch, is live while running)"""
+    def live(st):
+        w = st.get('watch')
+        if not w or st.get('agent'): return True
+        try: return bool(re.search(w, ps))
+        except re.error: return True
+    return live
+
+
+def machine_use(Ls, live=None):
+    """(WHAT RUNS WHERE, 2026-12-18: five steps sat 'waits on halo' from a training run long finished while the Halo GPU idled.)
+    {machine: {'running': [<plan> <id>], 'waits': [(plan, step)]}} over the active plans; a machine wait counts only while a
+    RUNNING step (live) holds that machine: step_holds"""
+    use = {m: {'running': [], 'waits': []} for m in MACHINES}
+    for L in Ls:
+        for st in L.get('steps') or []:
+            if st.get('status') == 'running' and (live is None or live(st)):
+                for m in MACHINES:
+                    if step_holds(st, m): use[m]['running'].append(f"{L['plan']} {st['id']}")
+            elif st.get('status') == 'waiting':
+                for m in st.get('waits') or []:
+                    if m in use: use[m]['waits'].append((L['plan'], st))
+    return use
+
+
+def idle_waits(Ls, live=None):
+    """[(plan, step, machine)]: a step waiting on a machine that no running step holds (the wait is on nothing)"""
+    use = machine_use(Ls, live)
+    return [(n, st, m) for m, u in use.items() if not u['running'] for n, st in u['waits']]
+
+
+def idle_wait_text(n, st, m):
+    lab = (_pj('LABELS') or {}).get(m, 'the ' + m)
+    return (f"{n} {st['id']} waits on {lab}, but nothing is running there: set it pending (plans.py set {n} {st['id']} pending) and start it, "
+            f"or, if something unowned really holds {lab}, own it to a step (plans.py owns) and say the wait again (plans.py wait {n} {st['id']} {m} \"<why>\")")
+
+
+def use_lines(Ls, live=None):
+    """one line per machine, at each wake: what runs there (plan step), what waits on it, and which waits are on nothing"""
+    out = []
+    for m, u in machine_use(Ls, live).items():
+        lab = (_pj('LABELS') or {}).get(m, 'the ' + m)
+        w = ', '.join(f"{n} {st['id']}" for n, st in u['waits'])
+        out.append(f"{lab}: " + (f"runs {', '.join(u['running'])}" if u['running'] else 'nothing runs')
+                   + (f"; waiting on it: {w}" + ('' if u['running'] else ' (WAITS ON NOTHING)') if w else ''))
+    return out
+
+
 def wake(a):
     """returns (prints why) when a watched running step of a running or confirmed plan ended or went quiet, or after --max minutes"""
     import subprocess
@@ -426,18 +500,27 @@ def wake(a):
                 if m: out[(m.group(1), m.group(2), m.group(3).split(',')[0])] = x
             return out
         except Exception: return {}
+    def machines_now():
+        # (EACH WAKE SAYS WHAT RUNS WHERE AND WHAT WAITS ON IT, so a wait on a machine that nothing uses is seen, 2026-12-18)
+        try:
+            import subprocess
+            Ls = all_ledgers(); lv = watch_live(subprocess.run(['ps', '-axo', 'command='], capture_output=True, text=True).stdout)
+            for x in use_lines(Ls, lv): print('  ' + x, flush=True)
+            for n_, st_, m_ in idle_waits(Ls, lv): print('  ' + idle_wait_text(n_, st_, m_), flush=True)
+        except Exception as e: print(f'  (machine use could not be read: {type(e).__name__})', flush=True)
     first = watched()
     live = {k for k, v in first.items() if v == 'running'}
     base = problems()
     g0 = bool(guard())
     print(f"WAKE armed over {', '.join(sorted(live)) or 'no running step'}; also on a machine freeing for a waiting step, a step "
           f"ending, and the swap guard changing (it {'refuses' if g0 else 'is clear'} now)", flush=True)
+    machines_now()
     n = 0; held_bad = False
     while time.time() - t0 < mx:
         time.sleep(20); n += 1
         now = watched()
         changed = [f'{k}: {now.get(k, "no longer running in its ledger")}' for k in sorted(live) if now.get(k) != 'running']
-        if changed: print('WAKE: ' + '; '.join(changed)); return
+        if changed: print('WAKE: ' + '; '.join(changed)); machines_now(); return
         g = guard()
         # (EDGE, NOT LEVEL: a level guard woke the session every time it was armed while the Mac paged, so the wake was left
         #  unarmed and nothing else could wake it, 2026-12-16. And only clear -> refusing, held two checks: at the floor it flipped
@@ -449,12 +532,12 @@ def wake(a):
         recent = os.path.exists(stamp) and time.time() - os.path.getmtime(stamp) < 3600
         if bad and held_bad and not recent:
             open(stamp, 'w').write(str(time.time()))
-            print(_pj('GUARD_WAKE', 'WAKE: {g}').format(g=g)); return
+            print(_pj('GUARD_WAKE', 'WAKE: {g}').format(g=g)); machines_now(); return
         held_bad = bad
         if not g: g0 = False
         if n % 3 == 0:
             new = [v for k, v in problems().items() if k not in base]
-            if new: print('WAKE: ' + ' | '.join(new)); return
+            if new: print('WAKE: ' + ' | '.join(new)); machines_now(); return
         if os.path.getmtime(me) != born: print('WAKE: plans.py changed since this wake was armed: arm it again (python3 .workbench/plans.py wake)'); return
     print(f'WAKE: {int(mx / 60)} min with nothing ended: look again')
 
@@ -786,6 +869,10 @@ def main(a):
                 if st.get('owns'): print(f"   owns {', '.join(st['owns'])}")
                 if st.get('brief'): print(f"   brief {st['brief']}")
                 if st.get('then'): print(f"   then {st['then']}")
+        import subprocess
+        Ls = all_ledgers(); lv = watch_live(subprocess.run(['ps', '-axo', 'command='], capture_output=True, text=True).stdout)
+        for x in use_lines(Ls, lv): print(x)
+        for n_, st_, m_ in idle_waits(Ls, lv): print('WAIT ON NOTHING: ' + idle_wait_text(n_, st_, m_))
         return
     if a and a[0] == 'inuse':
         # (DURABILITY: a landing removed a worktree under running plays, 2026-12-16 (work/fmeasure); wt.sh land asks this first)
@@ -852,6 +939,9 @@ def main(a):
         L = load(a[0]); print(f"{L.get('num', '-')}. {L['plan']} ({L['state']}) next: {L.get('next', '')}")
         for s in L['steps']:
             print(f"  {s['id']:<6} {s['status']:<8} {s['step']}" + (f"  <{','.join(s['needs'])}>" if s.get('needs') else '') + (f"  (waits on {','.join(s['waits'])})" if s.get('waits') else '') + (f"  [{s['commit']}]" if s.get('commit') else '') + (f"  - {s['note']}" if s.get('note') else ''))
+        import subprocess
+        for n_, st_, m_ in idle_waits(all_ledgers(), watch_live(subprocess.run(['ps', '-axo', 'command='], capture_output=True, text=True).stdout)):
+            if n_ == L['plan']: print('  WAIT ON NOTHING: ' + idle_wait_text(n_, st_, m_))
         return
     if cmd == 'new':
         o, a = opts(a, {'repos'})
@@ -1035,7 +1125,12 @@ def main(a):
         # (ONE COMMAND FOR ONE CHANGE, 2026-12-15: a wait used to take three more turn ends - the Stop hook then asked for a Status
         #  entry, then a Next line, one at a time. A wait now writes its own Status entry, and --next writes the Next line with it)
         now = time.time()
-        s = step(L, a[1]); s['status'] = 'waiting'; s['waits'] = on; s['note'] = a[3]; s['at'] = now
+        s = step(L, a[1])
+        # (A WAIT SAID AGAIN is the answer to "waits on a machine nothing runs on": it stamps wait_ack, which the Stop hook reads; a first wait does not)
+        again = s.get('status') == 'waiting' and sorted(s.get('waits') or []) == sorted(on)
+        s['status'] = 'waiting'; s['waits'] = on; s['note'] = a[3]; s['at'] = now
+        if again: s['wait_ack'] = now
+        else: s.pop('wait_ack', None)
         L.setdefault('log', []).append({'t': time.strftime('%H:%M'), 'at': now, 'text': f"{s['id']} waits on {', '.join(on)}: {a[3]}"})
         if 'next' in o: L['next'] = o['next']; L['next_at'] = now
     elif cmd == 'brief':

@@ -453,6 +453,16 @@ def stale():
             if s.get('agent') and step_live(s, ps)[0] == 'driven': continue   # (a subagent's step lives on its log, 2026-12-17)
             out.append(f"{n}: step {s['id']} running {ago(s.get('at', 0))} untouched and no live process covers it"
                        + (f' (watch {w!r} matches none)' if w else ' (no watch set: plans.py watch)') + ': update it')
+    # (A WAIT ON A MACHINE NOTHING RUNS ON blocks the turn like an unasked blocked step, 2026-12-18: five steps sat "waits on halo" from a
+    #  training run long finished. Cleared by setting the step pending, or by saying the wait again (plans.py wait: wait_ack). A machine the
+    #  project calls free is the "free now" line of ledger_view's own)
+    try:
+        pl = plans(); Ls = [L for L in pl.all_ledgers() if L.get('state') in ACTIVE]
+        free = resources(ps)
+        for n, st, m in pl.idle_waits(Ls, lambda x: step_live(x, ps)[0] in ('driven', 'nolog', 'stalled')):
+            if free.get(m) or (st.get('wait_ack') and st['wait_ack'] >= st.get('at', 0)): continue
+            out.append(pl.idle_wait_text(n, st, m))
+    except Exception as e: out.append(f'the machine-wait check could not run ({type(e).__name__}: {str(e)[:80]})')
     return out + leftover_problems()
 
 
