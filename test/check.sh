@@ -1,6 +1,6 @@
 #!/bin/bash
 # check.sh - EVERY CHECK OF THIS REPOSITORY, in order: the scripts parse, formatting (prettier, pinned), the smoke test of the
-# plan tools against a temporary plans folder, the project file test, the commit hygiene test, the leftovers test (wait loops, unowned worktrees), the code route test (CODE_ROUTE: brief rule, done needs code by:, counts), the waits test (a wait counts only while a running step holds the machine), the in-use test (what holds a worktree), the worktree script test, and the read-only dashboard test. Exit 1 if any fails. wt.sh land runs it on a
+# plan tools against a temporary plans folder, the project file test, the commit hygiene test, the leftovers test (wait loops, unowned worktrees), the code route test (CODE_ROUTE: brief rule, done needs code by:, counts), the waits test (a wait counts only while a running step holds the machine), the in-use test (what holds a worktree), the worktree script test, the read-only dashboard test, and the Python tests (test/*_test.py: the code route's warm copy and its end-to-end run against stubs). Exit 1 if any fails. wt.sh land runs it on a
 # branch's own tree before landing.
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -11,5 +11,8 @@ npx --yes prettier@3.10.2 --check . > "$pf" 2>&1 && echo "prettier: clean" || { 
 rm -f "$pf"
 for t in test/smoke_test.sh test/project_test.sh test/hygiene_test.sh test/leftovers_test.sh test/inuse_test.sh test/wt_test.sh test/serve_test.sh test/waits_test.sh test/route_test.sh; do
   out="$(env -u PLANS_DIR bash "$t" 2>&1)" && echo "$t: $(printf '%s' "$out" | tail -1)" || { echo "== $t FAILED"; printf '%s\n' "$out" | grep -v '^ok ' ; rc=1; }
+done
+for t in test/*_test.py; do
+  out="$(env -u PLANS_DIR python3 "$t" 2>&1)" && echo "$t: $(printf '%s' "$out" | tail -1)" || { echo "== $t FAILED"; printf '%s\n' "$out" | grep -v '^ok ' ; rc=1; }
 done
 exit $rc
