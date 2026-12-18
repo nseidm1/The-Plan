@@ -13,6 +13,12 @@ richer dashboard: read this JSON, never the ledgers.
 | `plans` | array  | One object per plan, sorted: running, ready to close, the rest open, then done and shelved newest finished first. |
 | `now`   | number | Only from `/api/plans`: the server's clock, so "2 h ago" is right even if the browser's clock is not.             |
 
+`background` (array) lists what runs in the background right now, for a "State" card: one object per agent at work on steps,
+running step watched by a process, standing job (`plans.py job add <name> "<what it is for>" [--plan P] [--step S] [--machine M]
+[--check "<process regex>"] [--log <path>]`) and the wake loop. Fields: `kind` (`agent`, `process`, `job`, `wake`), `id`, `what`
+(its purpose), `steps` (`plan`, `num`, `id`, `step`, `status` of each step it serves), `machine`, `since`, `log`, `last` (the
+log's newest line), `log_at`, and `live` (`true`, `false`, or `null` when it cannot be checked from this machine).
+
 ## A plan
 
 | Field            | Type    | Meaning                                                                                                                        |

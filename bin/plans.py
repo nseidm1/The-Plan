@@ -350,6 +350,87 @@ def export_rank(p):
     return ((0 if p['count']['running'] else 1) if run else 3, -p['updated'])
 
 
+JOBS = os.path.join(WB, 'jobs.json')
+
+
+def jobs_load():
+    try: return json.load(open(JOBS))
+    except (OSError, ValueError): return []
+
+
+def tail_line(path, size=8192):
+    """the newest non-empty line of a log, one line, cut at 240 characters; '' when it cannot be read"""
+    try:
+        with open(path, 'rb') as f:
+            f.seek(0, 2); f.seek(max(0, f.tell() - size)); lines = f.read().decode('utf-8', 'replace').splitlines()
+    except OSError: return ''
+    for l in reversed(lines):
+        if l.strip(): return ' '.join(l.split())[:240]
+    return ''
+
+
+def background(ps=None, now=None):
+    """THE STATE CARD (the person, 2026-12-18: "a card on top of plan called state that express all ongoing background tasks, what
+    their purpose is, and what plan step they are associated with"). One row per thing running in the background:
+      agent    a subagent working steps (agent_id recorded at launch, no agent-ended yet), grouped by agent: every step it holds
+      process  a running step watched by a process regex (no agent): live when the regex matches a process
+      job      a standing job registered with `plans.py job add` (a model server, a tunnel): live by its --check regex, or unknown
+      wake     the plan wake loop itself (plans.py wake), when one runs
+    Each row: kind, id, what (its purpose), steps [{plan, id, step, status}], machine, since, log, last (the log's newest line),
+    log_at, live (true, false, or null when it cannot be checked from here)."""
+    import subprocess
+    if ps is None: ps = subprocess.run(['ps', '-axo', 'command='], capture_output=True, text=True).stdout
+    now = now or time.time()
+    rows, agents = [], {}
+    for lp in sorted(glob.glob(os.path.join(LEDGERS, '*.json'))):
+        try: L = json.load(open(lp))
+        except (OSError, ValueError): continue
+        if L.get('state') in ('done', 'shelved'): continue
+        for st in L.get('steps') or []:
+            ref = {'plan': L['plan'], 'num': L.get('num'), 'id': st['id'], 'step': st.get('step', ''), 'status': st.get('status', '')}
+            aid = st.get('agent_id')
+            if aid and not st.get('agent_ended'):
+                r = agents.setdefault(aid, {'kind': 'agent', 'id': aid, 'what': '', 'steps': [], 'machine': '', 'since': 0, 'log': '', 'live': None})
+                r['steps'].append(ref)
+                r['since'] = min(x for x in (r['since'], st.get('agent_at') or 0) if x) if (r['since'] or st.get('agent_at')) else 0
+                if not r['log'] and st.get('log'): r['log'] = st['log']
+                if not r['machine']: r['machine'] = st.get('machine') or ','.join(st.get('needs') or [])
+            elif st.get('status') == 'running' and st.get('watch'):
+                try: live = bool(re.search(st['watch'], ps))
+                except re.error: live = None
+                rows.append({'kind': 'process', 'id': f"{L['plan']}:{st['id']}", 'what': st.get('step', ''), 'steps': [ref],
+                             'machine': st.get('machine') or ','.join(st.get('needs') or []), 'since': st.get('at') or 0,
+                             'log': st.get('log', ''), 'live': live})
+    for r in agents.values():
+        # (an agent whose every step closed a day ago and that never reported is a lost record, not a running task)
+        if all(s['status'] in ('done', 'dropped') for s in r['steps']) and r['since'] and now - r['since'] > 86400: continue
+        open_ = [s for s in r['steps'] if s['status'] not in ('done', 'dropped')] or r['steps']
+        r['what'] = '; '.join(s['step'] for s in open_)[:400]
+        rows.append(r)
+    for j in jobs_load():
+        live = None
+        if j.get('check'):
+            try: live = bool(re.search(j['check'], ps))
+            except re.error: live = None
+        rows.append({'kind': 'job', 'id': j['name'], 'what': j.get('what', ''), 'machine': j.get('machine', ''), 'since': j.get('since') or 0,
+                     'log': j.get('log', ''), 'live': live,
+                     'steps': [{'plan': j['plan'], 'id': j.get('step', ''), 'step': '', 'status': ''}] if j.get('plan') else []})
+    if re.search(r'plans\.py wake', ps):
+        rows.append({'kind': 'wake', 'id': 'wake', 'what': 'Wakes the consultant when a step ends, a machine frees for a waiting step, '
+                     'or a watched log goes quiet', 'steps': [], 'machine': 'mac', 'since': 0, 'log': '', 'live': True})
+    for r in rows:
+        if r.get('log'):
+            p = r['log'] if os.path.isabs(r['log']) else os.path.join(ROOT, r['log'])
+            r['last'] = tail_line(p)
+            try: r['log_at'] = os.path.getmtime(p)
+            except OSError: r['log_at'] = 0
+            # (an agent is a session, not a process the Mac can see: it reads live while its log moved in the last hour)
+            if r['kind'] == 'agent' and r['log_at'] and now - r['log_at'] < 3600: r['live'] = True
+    order = {'agent': 0, 'process': 1, 'job': 2, 'wake': 3}
+    rows.sort(key=lambda r: (order.get(r['kind'], 9), -(r.get('since') or 0)))
+    return rows
+
+
 def export():
     plans = []
     for lp in sorted(glob.glob(os.path.join(LEDGERS, '*.json'))):
@@ -364,7 +445,9 @@ def export():
         })
     plans.sort(key=lambda p: (export_rank(p), p.get('num') or 1e9))
     tmp = f'{OUT}.{os.getpid()}.tmp'
-    json.dump({'at': time.time(), 'plans': plans}, open(tmp, 'w'), ensure_ascii=False)
+    try: bg = background()
+    except Exception as e: bg = [{'kind': 'error', 'id': 'state', 'what': f'the state could not be read: {type(e).__name__}: {e}'[:200], 'steps': [], 'live': None}]
+    json.dump({'at': time.time(), 'plans': plans, 'background': bg}, open(tmp, 'w'), ensure_ascii=False)
     os.replace(tmp, OUT)
     return plans
 
@@ -858,6 +941,28 @@ def main(a):
         print('agent ended; its steps: ' + (', '.join(hit) or 'none recorded'))
         for l in left: print(l)
         return
+    if a and a[0] == 'job':
+        # (A STANDING JOB on the state card: something that runs for hours and belongs to no one agent - a model server, a tunnel.
+        #  job add <name> "<what it is for>" [--plan P] [--step S] [--machine M] [--check "<process regex>"] [--log <path>]; job rm <name>; job)
+        J = jobs_load()
+        if len(a) == 1:
+            for j in J: print(f"{j['name']}: {j.get('what', '')}" + (f" ({j['plan']} {j.get('step', '')})" if j.get('plan') else ''))
+            if not J: print('no standing jobs')
+            return
+        if a[1] == 'rm' and len(a) > 2:
+            J = [j for j in J if j['name'] != a[2]]
+        elif a[1] == 'add' and len(a) > 3 and a[3].strip():
+            jo = dict(zip(a[4::2], a[5::2]))
+            bad = [k for k in jo if k not in ('--plan', '--step', '--machine', '--check', '--log')]
+            if bad or len(a[4:]) % 2: die('job add <name> "<what>" [--plan P] [--step S] [--machine M] [--check "<regex>"] [--log <path>]')
+            if '--check' in jo:
+                try: re.compile(jo['--check'])
+                except re.error as e: die(f'--check is not a regex: {e}')
+            J = [j for j in J if j['name'] != a[2]] + [{'name': a[2], 'what': a[3], 'since': time.time(),
+                                                        **{k[2:]: v for k, v in jo.items()}}]
+        else: die('job add <name> "<what it is for>" [--plan P] [--step S] [--machine M] [--check "<regex>"] [--log <path>] | job rm <name> | job')
+        tmp = f'{JOBS}.{os.getpid()}.tmp'; json.dump(J, open(tmp, 'w'), indent=1); os.replace(tmp, JOBS)
+        export(); print(f'{len(J)} standing job(s)'); return
     if a and a[0] == 'rules':
         if len(a) < 2: die('rules <plan>')
         L = load(a[1])
