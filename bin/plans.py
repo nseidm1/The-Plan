@@ -37,7 +37,10 @@ A ledger: {"plan": "speed", "file": "PLAN-speed.md", "state": "running", "next":
   python3 plans.py add <name> <id> "<step>" [status] (--needs <res>[,...] | --waits <on> --why "<why>") [--group G] [--note N]
                                                     a pending or waiting step says what it needs or waits on, so a free
                                                     machine is handed to it (refused without, 2026-12-17)
-  python3 plans.py set <name> <id> <status> [note] [--commit SHA]
+  python3 plans.py set <name> <id> <status> [note] [--commit SHA] [--no-code]
+                                                    CODE ROUTE (the project's CODE_ROUTE, a sentence): its briefs carry it as a rule, and a step with a
+                                                    landed commit (--commit, or "landed <sha>" in its result) is not set done unless the result says
+                                                    "code by: route" or "code by: hand, because <why>" per change (--no-code: it has no code); show counts both
   python3 plans.py note <name> <id> "<note>"
   python3 plans.py rule <name> "<the direction, in the words it was given>"   A DIRECTION IS A RULE OF THE PLAN (2026-12-17):
                                                     kept in the ledger, shown in the plan file, carried by every agent brief.
@@ -656,7 +659,21 @@ def shlex_q(x):
 
 BRIEFS = os.path.join(WB, 'scratch', 'briefs')
 BRIEF_RULES = list(_pj('BRIEF_RULES') or [])   # (the project's own rules, (MARK:, text), after MONITORABLE)
-BRIEF_MARKS = ('SCOPE:', 'MONITORABLE:', 'WAITING:') + tuple(m for m, _ in BRIEF_RULES) + ('HYGIENE:', 'MEASURE:', 'PROOF:', 'LIVE CHECK:', 'END:')
+CODE_ROUTE = (_pj('CODE_ROUTE') or '').strip()   # (the project's cheap way to write code: a sentence, the command and when to use it)
+BRIEF_MARKS = ('SCOPE:', 'MONITORABLE:', 'WAITING:') + tuple(m for m, _ in BRIEF_RULES) + ('HYGIENE:', 'MEASURE:', 'PROOF:', 'LIVE CHECK:') + (('CODE ROUTE:',) if CODE_ROUTE else ()) + ('END:',)
+
+CODE_BY = re.compile(r'code by:\s*(route|hand)\b', re.I)
+LANDED = re.compile(r'\blanded\s+[0-9a-f]{7,40}\b', re.I)
+
+
+def code_counts(L):
+    """(route, hand): how many changes the plan's done steps say were written by the route and by hand ('code by: route|hand')"""
+    c = {'route': 0, 'hand': 0}
+    for s in L.get('steps') or []:
+        if s.get('status') == 'done':
+            for m in CODE_BY.findall(s.get('note') or ''): c[m.lower()] += 1
+    return c['route'], c['hand']
+
 # (PROOF and LIVE CHECK, the person 2026-12-17, "add both": a local model's test passed with its fix reverted (it proved nothing), and two UI
 #  changes passed every test and screenshot while one of them did not work in the running app. The rule is The-Plan's; how a project checks
 #  its running product is the project's LIVE_CHECK, added to the rule's sentence)
@@ -693,7 +710,7 @@ HYGIENE: register everything you start that outlives a command, the moment it ex
 MEASURE: never quote a number from an unfinished run; give n and spread (se or a 95% interval); time or measure the unchanged thing twice where noise matters; say the spend.
 PROOF: a fix lands with a test that fails without it: revert the fix, see the test fail, restore it, see it pass, and say so in the report; a test that passes either way proves nothing.
 LIVE CHECK: a change people will see or use is checked in the running product before it lands, not only in tests or test pictures; say what you saw.{(' ' + LIVE_CHECK) if LIVE_CHECK else ''}
-END: {P} set {plan} {sid} done "<one-line result>" (or failed "<why>"); retry once on FileNotFoundError on plans.json.tmp. Your final message is the report: plain English, numbers with n and spread, what landed (commit) or not, what you recommend next.
+{('CODE ROUTE: ' + CODE_ROUTE.rstrip('.') + ". Your report says 'code by: route' or 'code by: hand, because <why>' for each change; the step cannot be set done with a landed commit and no 'code by:' in its result." + chr(10)) if CODE_ROUTE else ''}END: {P} set {plan} {sid} done "<one-line result>" (or failed "<why>"); retry once on FileNotFoundError on plans.json.tmp. Your final message is the report: plain English, numbers with n and spread, what landed (commit) or not, what you recommend next.
 """
 
 
@@ -937,6 +954,8 @@ def main(a):
         L = load(a[0]); L.setdefault('log', []).append({'t': time.strftime('%H:%M'), 'at': time.time(), 'text': a[1]}); save(L); return
     if cmd == 'show':
         L = load(a[0]); print(f"{L.get('num', '-')}. {L['plan']} ({L['state']}) next: {L.get('next', '')}")
+        if CODE_ROUTE:
+            r_, h_ = code_counts(L); print(f"  code by: route {r_}, hand {h_}")
         for s in L['steps']:
             print(f"  {s['id']:<6} {s['status']:<8} {s['step']}" + (f"  <{','.join(s['needs'])}>" if s.get('needs') else '') + (f"  (waits on {','.join(s['waits'])})" if s.get('waits') else '') + (f"  [{s['commit']}]" if s.get('commit') else '') + (f"  - {s['note']}" if s.get('note') else ''))
         import subprocess
@@ -968,8 +987,9 @@ def main(a):
             die(f'{a[0]} is NOT confirmed: it is not ready for the loop. Put right, then confirm again:\n{why}')
         L.setdefault('log', []).append({'t': time.strftime('%H:%M'), 'at': time.time(), 'text': f'Confirmed by the person: "{words}"; plan-check clean, ready for the loop.'}); save(L)
         print(f'{a[0]}: confirmed, and ready for the loop (plan-check clean)'); return
-    o, a = opts([x if x != '--add' else '--add=1' for x in a], {'group', 'note', 'commit', 'log', 'quiet', 'later', 'session', 'next', 'agent', 'task', 'machine', 'worktree', 'brief', 'then', 'cap', 'needs', 'waits', 'why'} | set(_pj('WATCH') or {}))
+    o, a = opts([{'--add': '--add=1', '--no-code': '--no-code=1'}.get(x, x) for x in a], {'group', 'note', 'commit', 'log', 'quiet', 'later', 'session', 'next', 'agent', 'task', 'machine', 'worktree', 'brief', 'then', 'cap', 'needs', 'waits', 'why'} | set(_pj('WATCH') or {}))
     if '--add=1' in a: a.remove('--add=1'); o['add'] = '1'
+    if '--no-code=1' in a: a.remove('--no-code=1'); o['no-code'] = '1'
     if not a: die(__doc__.split('\n\n')[-1])   # (a command with no plan named: its usage, never a traceback)
     L = load(a[0])
     if cmd == 'add':
@@ -1024,6 +1044,11 @@ def main(a):
                 f'  plans.py watch {L["plan"]} {s["id"]} --agent <repo>:<branch>|none --log <its progress log> [--quiet <min>]   (a subagent)\n'
                 f'  plans.py watch {L["plan"]} {s["id"]} --session <uuid>   (a child session: its transcript is the log)\n'
                 f'then set it running.')
+        if a[2] == 'done' and CODE_ROUTE and 'no-code' not in o:
+            res = a[3] if len(a) > 3 else (s.get('note') or '')
+            if (o.get('commit') or s.get('commit') or LANDED.search(res)) and not CODE_BY.search(res):
+                die(f"{s['id']} is not set done: it has a landed commit and its result does not say how the code was written (CODE ROUTE). "
+                    "Add, for each change, 'code by: route' or 'code by: hand, because <why>' to the result; a step with no code of its own: --no-code")
         s['status'] = a[2]; s['at'] = time.time()
         if len(a) > 3: s['note'] = a[3]
         if 'commit' in o: s['commit'] = o['commit']

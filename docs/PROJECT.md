@@ -16,21 +16,22 @@ one to start from. Every name is optional. Functions take the core module as the
 
 ## Read by plans.py
 
-| Name                             | What it is                                                                                                           |
-| -------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `RESOURCES`                      | what a step can need or wait on (`plans.py needs`, `wait`), `person` included                                        |
-| `guard(P)`                       | `''` when new work may start on this machine, else why not                                                           |
-| `GUARD_RESOURCE`                 | `set running` is guarded for a step that needs this resource, or needs nothing                                       |
-| `GUARD_REFUSAL`                  | the refusal, a format string with `{sid}`, `{g}`, `{plan}`                                                           |
-| `GUARD_WAKE`, `GUARD_TURN`       | what the wake and the Stop hook say when the guard refuses (`{g}`)                                                   |
-| `OWN_KINDS`, `OWN_LABELS`        | the kinds a step can own (`plans.py owns`), in order, and how the agent brief names each                             |
-| `owned_live(P, kind, what)`      | is a thing of the project's own kind still there; `None` for a kind that is not the project's                        |
-| `orphans(P)`                     | what is left behind that no step owns: each a line the Stop hook holds the turn for                                  |
-| `COMMANDS`, `READ_ONLY_COMMANDS` | `{name: fn(P, args)}`: commands the project adds; read-only ones take no lock                                        |
-| `WATCH`                          | `{name: fn(P, L, step id, value, options)}`: `plans.py watch <plan> <id> --<name> <value>`                           |
-| `PATH_PREFIX`, `PATH_HELP`       | a prefix `plans.py paths` accepts for paths elsewhere (`box:`), and how its refusal says so                          |
-| `BRIEF_SCOPE`                    | the brief's SCOPE rule, a format string with `{root}` and `{land}`                                                   |
-| `BRIEF_RULES`                    | `[(MARK, text)]`: rules every agent brief carries after MONITORABLE (`{P} {wb} {root} {machine} {plan} {sid} {log}`) |
+| Name                             | What it is                                                                                                                                                                                                                                                                         |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `RESOURCES`                      | what a step can need or wait on (`plans.py needs`, `wait`), `person` included                                                                                                                                                                                                      |
+| `guard(P)`                       | `''` when new work may start on this machine, else why not                                                                                                                                                                                                                         |
+| `GUARD_RESOURCE`                 | `set running` is guarded for a step that needs this resource, or needs nothing                                                                                                                                                                                                     |
+| `GUARD_REFUSAL`                  | the refusal, a format string with `{sid}`, `{g}`, `{plan}`                                                                                                                                                                                                                         |
+| `GUARD_WAKE`, `GUARD_TURN`       | what the wake and the Stop hook say when the guard refuses (`{g}`)                                                                                                                                                                                                                 |
+| `OWN_KINDS`, `OWN_LABELS`        | the kinds a step can own (`plans.py owns`), in order, and how the agent brief names each                                                                                                                                                                                           |
+| `owned_live(P, kind, what)`      | is a thing of the project's own kind still there; `None` for a kind that is not the project's                                                                                                                                                                                      |
+| `orphans(P)`                     | what is left behind that no step owns: each a line the Stop hook holds the turn for                                                                                                                                                                                                |
+| `COMMANDS`, `READ_ONLY_COMMANDS` | `{name: fn(P, args)}`: commands the project adds; read-only ones take no lock                                                                                                                                                                                                      |
+| `WATCH`                          | `{name: fn(P, L, step id, value, options)}`: `plans.py watch <plan> <id> --<name> <value>`                                                                                                                                                                                         |
+| `PATH_PREFIX`, `PATH_HELP`       | a prefix `plans.py paths` accepts for paths elsewhere (`box:`), and how its refusal says so                                                                                                                                                                                        |
+| `BRIEF_SCOPE`                    | the brief's SCOPE rule, a format string with `{root}` and `{land}`                                                                                                                                                                                                                 |
+| `BRIEF_RULES`                    | `[(MARK, text)]`: rules every agent brief carries after MONITORABLE (`{P} {wb} {root} {machine} {plan} {sid} {log}`)                                                                                                                                                               |
+| `CODE_ROUTE`                     | a sentence: the project's cheap way to write code (the command, when to use it). Briefs carry it as `CODE ROUTE:`; a step with a landed commit is not set done unless its result says `code by: route` or `code by: hand, because <why>` (`--no-code` exempts); `show` counts both |
 
 ## Read by turn-end.py
 
