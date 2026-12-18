@@ -279,3 +279,66 @@ p {
     grid-column: 2 / -1;
   }
 }
+
+/* the State card: what runs in the background */
+.st-card {
+  border-color: rgba(192, 132, 252, 0.35);
+}
+.st-head {
+  cursor: pointer;
+  list-style: none;
+}
+.st-head::-webkit-details-marker {
+  display: none;
+}
+.st-title b::before {
+  content: '▸ ';
+  color: var(--mist);
+}
+.st-card[open] .st-title b::before {
+  content: '▾ ';
+}
+.st-title .chip {
+  margin-left: 8px;
+}
+.st-row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.st-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-top: 7px;
+  background: var(--dim);
+}
+.st-dot.on {
+  background: var(--jade);
+}
+.st-dot.off {
+  background: var(--garnet);
+}
+.st-dot.stale {
+  background: var(--gilt);
+}
+.st-body {
+  min-width: 0;
+  flex: 1;
+}
+.st-body p {
+  margin: 2px 0;
+}
+.st-top .chip {
+  margin-right: 4px;
+}
+.st-stale {
+  font-size: 13px;
+  color: var(--gilt);
+}
+.st-last {
+  overflow-wrap: anywhere;
+}

@@ -80,6 +80,17 @@ The plans folder can live anywhere: set `PLANS_DIR` to it. Every tool reads the 
 | `then <name> <id> "<what next>"`                               | what comes when the step's job ends                                        |
 | `order <name> "<ID,ID>" "<the console's words>" [--cap USD]`   | the standing order: worked as machines free, unasked                       |
 | `wake`                                                         | run in the background: returns when a watched step ends or goes quiet      |
+| `agent <name> <id> <agent id>` / `agent-ended <agent id>`      | the agent that works a step, recorded at launch / its report arrived       |
+| `job add <name> "<what>" [--check RE] [--url URL]` / `job rm`  | a standing job (a model server, a tunnel) on the State card                |
+
+`python3 bin/plans.py export` also writes `background`, what runs right now, which the dashboard's State card shows: agents
+from `agent`, background shells (a wait loop that can never end is marked stale), standing jobs and the wake. A job is live by
+its `--check` (a process regex on this machine) or its `--url` (a health address that answers 2xx, for a job on another
+machine reached through a tunnel). `PLANS_PS_FILE` names a fixed process list instead of `ps`, as the examples do.
+
+Code for a step can be written by a local model: `bin/route.sh` sends a spec to it in a throwaway copy, and the spec's own
+test decides (`route.py --help`). A step whose landed commit has code says how it was written: `code by: route` or
+`code by: hand, because <why>`.
 
 Work happens on branches, in worktrees, and lands as one commit:
 

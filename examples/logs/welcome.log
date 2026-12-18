@@ -1,0 +1,4 @@
+09:12 started: the welcome screen calls the project creator
+09:40 create-project wired; empty-state copy from the design doc
+10:05 widget test red without the wiring, green with it
+10:21 running the onboarding suite (41 tests)

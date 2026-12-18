@@ -1,0 +1,19 @@
+[
+  {
+    "name": "preview",
+    "what": "The preview server the onboarding screens are checked against (port 4173)",
+    "since": 1797248500,
+    "machine": "laptop",
+    "check": "preview-server\\.js --port 4173",
+    "plan": "onboarding",
+    "step": "6"
+  },
+  {
+    "name": "staging-db",
+    "what": "The staging database copy the migration rehearses on",
+    "since": 1797200000,
+    "machine": "staging",
+    "plan": "migrate-db",
+    "step": "4"
+  }
+]

@@ -1,0 +1,5 @@
+# examples/ps.txt - a fixed process list for the example dashboard and its screenshots (PLANS_PS_FILE): pid, elapsed, command
+4101 41:12 /bin/bash -c source /home/you/.claude/shell-snapshots/snapshot-bash-1-x.sh 2>/dev/null || true && eval 'until grep -q "suite done" logs/welcome.log; do sleep 20; done; tail -3 logs/welcome.log' < /dev/null && pwd -P
+4102 07:12:40 /bin/bash -c source /home/you/.claude/shell-snapshots/snapshot-bash-1-x.sh 2>/dev/null || true && eval 'until ! pgrep -f "deploy.py --staging" >/dev/null; do sleep 5; done; echo finished' < /dev/null && pwd -P
+4103 02:10:05 node preview-server.js --port 4173
+4104 40:01 /bin/bash -c source /home/you/.claude/shell-snapshots/snapshot-bash-1-x.sh 2>/dev/null || true && eval 'python3 .workbench/plans.py wake --max 50' < /dev/null && pwd -P

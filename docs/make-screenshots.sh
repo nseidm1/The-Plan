@@ -9,7 +9,8 @@ for c in "$CHROME" "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome
 done
 [ -n "$CHROME" ] || { echo "no Chrome found: set CHROME=<path>" >&2; exit 1; }
 PORT="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')"
-PLANS_DIR="$T/examples/plans" python3 "$T/bin/serve.py" --port "$PORT" >/dev/null & pid=$!
+touch "$T/examples/logs/welcome.log"   # (its newest line reads "just now")
+PLANS_DIR="$T/examples/plans" PLANS_PS_FILE="$T/examples/ps.txt" python3 "$T/bin/serve.py" --port "$PORT" >/dev/null & pid=$!
 trap 'kill $pid 2>/dev/null' EXIT
 for _ in $(seq 50); do curl -sf "http://127.0.0.1:$PORT/api/plans" >/dev/null && break; sleep 0.2; done
 shot() {   # shot <file> <size> <url hash>
@@ -19,4 +20,5 @@ shot() {   # shot <file> <size> <url hash>
 shot overview.png 900,680 ""
 shot every-step.png 900,1250 "#open=onboarding"
 shot finished.png 900,930 "#open=#gone"
+shot state.png 900,820 "#open=#state"
 ls -l "$T/docs/images"

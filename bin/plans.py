@@ -387,6 +387,13 @@ def background(ps=None, now=None, procs=None):
     Each row: kind, id, what (its purpose), steps [{plan, id, step, status}], machine, since, log, last (the log's newest line),
     log_at, live (true, false, or null when it cannot be checked from here)."""
     import subprocess
+    fx = os.environ.get('PLANS_PS_FILE')   # (a fixed process list, 'pid etime command' a line: the examples and the screenshots)
+    if fx and procs is None:
+        procs = []
+        for l in open(fx).read().splitlines():
+            f = l.split(None, 2)
+            if len(f) == 3 and f[0].isdigit(): procs.append((int(f[0]), etime_s(f[1]), f[2]))
+        if ps is None: ps = '\n'.join(c for _, _, c in procs)
     if ps is None: ps = subprocess.run(['ps', '-axo', 'command='], capture_output=True, text=True).stdout
     now = now or time.time()
     rows, agents = [], {}
@@ -443,7 +450,7 @@ def background(ps=None, now=None, procs=None):
         for st in L.get('steps') or []:
             if st.get('status') == 'running' and st.get('log'):
                 logs[st['log']] = {'plan': L['plan'], 'num': L.get('num'), 'id': st['id'], 'step': st.get('step', ''), 'status': 'running'}
-    mine, x = set(), os.getpid()   # (the shell running this very export is not a background task)
+    mine, x = set(), (1 if fx else os.getpid())   # (the shell running this very export is not a background task)
     while x > 1 and x not in mine:
         mine.add(x)
         try: x = int(subprocess.run(['ps', '-o', 'ppid=', '-p', str(x)], capture_output=True, text=True).stdout.strip() or 1)
@@ -458,11 +465,11 @@ def background(ps=None, now=None, procs=None):
         stale = ('never ends: it waits on pgrep -f for a pattern in its own command line, so it always finds itself' if selfmatch and loop
                  else f'a wait loop running {age // 3600} h' if loop and age > 6 * 3600 else '')
         steps = [s for lg, s in logs.items() if lg and lg in body]
-        rows.append({'kind': 'shell', 'id': f'pid {pid}', 'what': ' '.join(body.split())[:300], 'steps': steps, 'machine': 'mac',
+        rows.append({'kind': 'shell', 'id': f'pid {pid}', 'what': ' '.join(body.split())[:300], 'steps': steps, 'machine': 'this machine',
                      'since': now - age, 'log': '', 'live': True, 'stale': stale})
     if re.search(r'plans\.py wake', ps):
-        rows.append({'kind': 'wake', 'id': 'wake', 'what': 'Wakes the consultant when a step ends, a machine frees for a waiting step, '
-                     'or a watched log goes quiet', 'steps': [], 'machine': 'mac', 'since': 0, 'log': '', 'live': True})
+        rows.append({'kind': 'wake', 'id': 'wake', 'what': 'Wakes the agent when a step ends, a machine frees for a waiting step, '
+                     'or a watched log goes quiet', 'steps': [], 'machine': 'this machine', 'since': 0, 'log': '', 'live': True})
     for r in rows:
         if r.get('log'):
             p = r['log'] if os.path.isabs(r['log']) else os.path.join(ROOT, r['log'])

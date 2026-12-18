@@ -57,7 +57,11 @@
       "note": "Pairing on the empty-state variant",
       "commit": "",
       "group": "Build",
-      "at": 1797248500
+      "at": 1797248500,
+      "agent_id": "a7f3c2e91b",
+      "agent_at": 1797248500,
+      "log": "logs/welcome.log",
+      "needs": ["laptop"]
     },
     {
       "id": "7",

@@ -186,6 +186,76 @@ function plRow(P) {
   });
   return det;
 }
+// THE STATE CARD: what runs in the background right now (the export's `background`, docs/EXPORT.md): each agent at work with the
+// plan steps it serves, each background shell (a wait that can never end is marked stale), each standing job and the wake loop.
+// A dot says running (green), not running (red), stale (amber) or not checkable from here (grey). Folded until opened.
+const ST_KIND = {
+  agent: 'Agent',
+  process: 'Process',
+  shell: 'Shell task',
+  job: 'Standing job',
+  wake: 'Wake loop',
+  error: 'Error',
+};
+function stCard(rows) {
+  const card = el('details', 'pl-card st-card');
+  card.open = PL_OPEN.has('#state');
+  card.addEventListener('toggle', () => {
+    if (card.open) PL_OPEN.add('#state');
+    else PL_OPEN.delete('#state');
+  });
+  const n = rows.filter((r) => r.kind !== 'error').length,
+    nst = rows.filter((r) => r.stale).length;
+  const head = el('summary', 'st-head'),
+    t = el('div', 'st-title');
+  t.append(
+    el('b', '', 'State'),
+    el('span', 'chip ' + (n ? 'up' : 'free'), n ? n + ' in the background' : 'nothing in the background'),
+  );
+  if (nst) t.append(el('span', 'chip togo', nst + ' stale'));
+  head.append(
+    t,
+    el('p', 'hint', 'What runs in the background right now, what it is for, and the plan step it serves.'),
+  );
+  card.append(head);
+  for (const r of rows) {
+    const row = el('div', 'st-row');
+    const dot = el('span', 'st-dot ' + (r.stale ? 'stale' : r.live === true ? 'on' : r.live === false ? 'off' : 'unk'));
+    dot.title = r.stale
+      ? 'stale'
+      : r.live === true
+        ? 'running'
+        : r.live === false
+          ? 'not running'
+          : 'cannot be checked from here';
+    const body = el('div', 'st-body'),
+      top = el('p', 'st-top');
+    top.append(el('span', 'chip free', ST_KIND[r.kind] || r.kind), el('b', '', ' ' + (r.what || r.id)));
+    body.append(top);
+    const steps = (r.steps || []).map(
+      (s) => (s.num ? s.num + '. ' : '') + s.plan + ' ' + s.id + (s.status ? ' (' + s.status + ')' : ''),
+    );
+    const facts = [
+      steps.length ? 'Steps: ' + steps.join(', ') : '',
+      r.machine ? 'on ' + r.machine : '',
+      r.since ? 'started ' + plAgo(r.since) : '',
+    ].filter(Boolean);
+    if (facts.length) body.append(el('p', 'hint', facts.join(' · ')));
+    if (r.stale) body.append(el('p', 'st-stale', 'Stale: ' + r.stale));
+    if (r.last) {
+      const p = el('p', 'hint st-last');
+      p.append(
+        el('b', '', 'Log' + (r.log_at ? ' (' + plAgo(r.log_at) + ')' : '') + ': '),
+        document.createTextNode(r.last),
+      );
+      body.append(p);
+    }
+    row.append(dot, body);
+    card.append(row);
+  }
+  return card;
+}
+
 function render() {
   // (the export's own order is the dashboard's order: running, waiting, ready to close, held, then closed newest first)
   const all = S.plans || [];
@@ -204,6 +274,7 @@ function render() {
     : 'No plans yet.';
   const out = [];
   if (S.error) out.push(el('p', 'hint', 'The plans could not be read: ' + S.error + '. This may be out of date.'));
+  if (S.background) out.push(stCard(S.background));
   for (const p of live) out.push(plCard(p, { held: p.state === 'paused' && !p.ready_to_close }));
   if (gone.length) {
     const det = el('details', 'fr-more pl-gone');
@@ -233,7 +304,7 @@ async function poll() {
     const r = await fetch('api/plans', { cache: 'no-store' });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || r.status);
-    const sig = JSON.stringify(d.plans) + '/' + Math.floor(d.now / 60);
+    const sig = JSON.stringify([d.plans, d.background]) + '/' + Math.floor(d.now / 60);
     S = d;
     if (sig !== lastSig) {
       lastSig = sig;

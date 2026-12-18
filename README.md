@@ -12,7 +12,15 @@ every turn](docs/images/workflow.svg)
 
 Each plan shows its state, how far along it is, what is running now, what comes next and the latest news.
 
-![The dashboard: two plans, each with a state, a progress bar, Now, Next and Latest](docs/images/overview.png)
+![The dashboard: the folded State card, then two plans, each with a state, a progress bar, Now, Next and Latest](docs/images/overview.png)
+
+## See what runs in the background
+
+The State card on top, folded until opened, lists everything running right now: each agent at work with the plan steps it
+serves and its log's newest line, each background shell (a wait that can never end is marked stale), each standing job such
+as a model server, and the wake loop. A dot says running, not running, stale, or not checkable from this machine.
+
+![The State card open: an agent, two shell tasks (one stale), two standing jobs and the wake loop](docs/images/state.png)
 
 ## Open a plan to see every step
 
@@ -30,7 +38,7 @@ Finished plans fold into one row each, with how they ended. A plan whose steps a
 
 ```bash
 git clone https://github.com/nseidm1/The-Plan.git && cd The-Plan
-PLANS_DIR=examples/plans python3 bin/serve.py    # open http://127.0.0.1:8765/
+PLANS_DIR=examples/plans PLANS_PS_FILE=examples/ps.txt python3 bin/serve.py    # open http://127.0.0.1:8765/
 ```
 
 Python 3 and Bash only: nothing to install, no build step.
@@ -63,6 +71,7 @@ You steer in plain words; the agent keeps the plan's ledger in step with what yo
 - _"Status?"_: what runs on which machine, how far each step is, what finished and what it found.
 - _"What's next?"_ or _"why is the box idle?"_: what the plan would start next and what holds it.
 - _"Is X still going?"_: the agent reads the step's log and process, not its memory.
+- _"What's running?"_: the State card, or the agent reads the same list: every agent, shell, standing job and the wake.
 
 **Change course**
 
