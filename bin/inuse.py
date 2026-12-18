@@ -41,9 +41,15 @@ def containers_running(run=subprocess.run):
     return bool(r.stdout.strip())
 
 
+# (STRAYSLEEP 2026-12-18: an orphaned `sleep` (a wait loop's last child, its parent long gone) with its working folder in a worktree
+# read as live work and refused a landing twice. `sleep` and `tail` write nothing: they only wait or read. Whatever started them,
+# a shell or script that runs real work, holds the worktree itself and still counts.)
+IDLE_COMMANDS = ('sleep', 'tail')
+
+
 def find(wt, lsof_text, skip=(), is_alive=alive, vm_idle=False):
     """[(pid, command)] of the live processes, not in skip, with a path inside wt in the lsof field text.
-    vm_idle: no container runs, so a virtual machine's handles (VM_COMMANDS) are not work."""
+    vm_idle: no container runs, so a virtual machine's handles (VM_COMMANDS) are not work. An idle `sleep` or `tail` (IDLE_COMMANDS) is not work."""
     pid, cmds, order = None, {}, []
     for line in lsof_text.splitlines():
         if not line: continue
@@ -55,7 +61,7 @@ def find(wt, lsof_text, skip=(), is_alive=alive, vm_idle=False):
         elif tag == 'n' and pid and inside(wt, val) and pid not in order:
             order.append(pid)
     return [(p, cmds.get(p, '')) for p in order if p not in skip and p.isdigit() and is_alive(p)
-            and not (vm_idle and cmds.get(p, '').startswith(VM_COMMANDS))]
+            and not (vm_idle and cmds.get(p, '').startswith(VM_COMMANDS)) and cmds.get(p, '') not in IDLE_COMMANDS]
 
 
 if __name__ == '__main__':
