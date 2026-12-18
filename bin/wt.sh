@@ -20,14 +20,21 @@
 #                                        worktree's build/ and whether it is scratch
 #   bash wt.sh drop <repo> <name>        a worktree never landed (cut to build or try something), removed with its branch, only
 #                                        when it has no change and no commit of its own
+#   bash wt.sh guard <repo> [on|off|status]   THE MAIN CHECKOUT GUARD: the repo's hooks go through bin/githooks, which refuse a
+#                                        commit made in its main checkout (not a worktree) unless PLANS_MAIN_COMMIT=1 says it is a
+#                                        sanctioned one (wt.sh land sets it); its own hooks still run after (plans.chainHooksPath).
+#                                        bin/edit-guard.py, a Claude Code hook, refuses an Edit or Write there too. off undoes both
 #   bash wt.sh prune [<repo>]            every SCRATCH worktree with no commit and no change of its own removed with its branch,
 #                                        saying what each freed (du); a scratch one that has either is kept, saying why, and a
 #                                        worktree not made by scratch is never looked at
 # WHY A WORKTREE AND NOT A BRANCH IN THE MAIN CHECKOUT: long runs work in the main checkout and rewrite files there, and two
 # pieces of work sharing one tree stop each other. Each piece of work has its own tree; the main checkout only ever receives
 # finished landings.
-# WHAT A WORKTREE BORROWS (links, never copies): what git ignores but a build needs and no branch changes - libraries, model
-# files, signing keys, builds (<plans folder>/commits/<repo>/LINKS.txt, one path a line). A build in the worktree is then warm.
+# WHAT A WORKTREE BORROWS: what git ignores but a build needs and no branch changes - libraries, model files, signing keys
+# (<plans folder>/commits/<repo>/LINKS.txt, one path a line), LINKED. A line "copy <path>" is a BUILD OUTPUT the worktree's own
+# build rewrites (a build folder, built libraries): it is COPIED (an APFS clone where it can be: instant, no space until it is
+# written), so the build stays warm but writes its own copy. (2026-12-18: a linked native/build-android-npu let a worktree's
+# engine build overwrite the main checkout's engine.)
 set -euo pipefail
 # (WHERE THINGS ARE: SELF is this script's own folder, through any link to it (plans.py and public_text.py are beside it);
 # HERE is the plans folder, PLANS_DIR, else .workbench in the folder the repositories sit in; PUB is that folder)
@@ -38,7 +45,7 @@ HERE="$(cd "$HERE" && pwd)"
 PUB="$(cd "$HERE/.." && pwd)"
 export PLANS_DIR="$HERE"
 what="${1:-}"; repo="${2:-}"; name="${3:-}"; at="${4:-}"
-usage() { echo "bash wt.sh new|scratch|path|land|drop <repo> <name>   |   bash wt.sh list <repo>   |   bash wt.sh prune [<repo>]" >&2; exit 2; }
+usage() { echo "bash wt.sh new|scratch|path|land|drop <repo> <name>   |   bash wt.sh list <repo>   |   bash wt.sh guard <repo> [on|off|status]   |   bash wt.sh prune [<repo>]" >&2; exit 2; }
 [ -n "$what" ] || usage
 if [ "$what" != prune ] || [ -n "$repo" ]; then [ -n "$repo" ] && [ -d "$PUB/$repo/.git" ] || usage; fi
 MAIN="$PUB/$repo"
@@ -67,18 +74,19 @@ case "$what" in
     if [ "$what" = scratch ]; then
       printf 'repo=%s\nbase=%s\nat=%s\n' "$repo" "$(git -C "$dir" rev-parse HEAD)" "$(date +%s)" > "$mark"
     fi
-    n=0
+    n=0; c=0
     if [ -f "$links" ]; then
       while IFS= read -r p; do
         [ -z "$p" ] || [ "${p#\#}" != "$p" ] && continue
+        mode=link; case "$p" in "copy "*) mode=copy; p="${p#copy }";; esac
         [ -e "$MAIN/$p" ] || continue
         mkdir -p "$dir/$(dirname "$p")"
         rm -rf "${dir:?}/${p:?}"
-        ln -s "$MAIN/$p" "$dir/$p"
-        n=$((n + 1))
+        if [ "$mode" = copy ]; then cp -cR "$MAIN/$p" "$dir/$p" 2> /dev/null || cp -R "$MAIN/$p" "$dir/$p"; c=$((c + 1))
+        else ln -s "$MAIN/$p" "$dir/$p"; n=$((n + 1)); fi
       done < "$links"
     fi
-    echo "$br in $dir (from ${at:+the commit }${at:-$base} at $(git -C "$MAIN" rev-parse --short "${at:-$base}"); $n ignored build inputs linked)$([ "$what" = scratch ] && echo "; SCRATCH: never landed, wt.sh prune takes it back")"
+    echo "$br in $dir (from ${at:+the commit }${at:-$base} at $(git -C "$MAIN" rev-parse --short "${at:-$base}"); $n ignored build inputs linked$([ "$c" -gt 0 ] && echo ", $c build outputs copied"))$([ "$what" = scratch ] && echo "; SCRATCH: never landed, wt.sh prune takes it back")"
     ;;
   path) [ -n "$name" ] || usage; echo "$dir" ;;
   drop)
@@ -203,7 +211,7 @@ case "$what" in
       echo "Refusing: the message is not public (above). Give a plain title and a body file: wt.sh land <Repo> <name> \"<title>\" <body file>. The branch stays at $dir." >&2
       exit 1
     fi
-    if ! out="$(git -C "$MAIN" merge --squash -q "$br" 2>&1)" || ! git -C "$MAIN" commit -q -F "$msg" 2>> /dev/null; then
+    if ! out="$(git -C "$MAIN" merge --squash -q "$br" 2>&1)" || ! PLANS_MAIN_COMMIT=1 git -C "$MAIN" commit -q -F "$msg" 2>> /dev/null; then
       git -C "$MAIN" reset -q --merge 2> /dev/null || true
       put_back; rm -f "$msg"
       echo "$out" >&2
@@ -231,5 +239,29 @@ case "$what" in
     git -C "$MAIN" branch -q -D "$br"   # (squashed: its commits are not on main by name)
     echo "Not pushed: $(git -C "$MAIN" rev-list --count "@{upstream}..HEAD" 2> /dev/null || echo '?') commit(s) on $base wait for the person's push."
     ;;
+  guard)
+    # (THE MAIN CHECKOUT GUARD (the person, 2026-12-18, "All three"): the main checkout only receives landings, and now it is
+    #  enforced, not only written down. core.hooksPath points at bin/githooks; the repo's own hooks folder, if it had one, is
+    #  kept in plans.chainHooksPath and still runs after. plans.guard marks the repo for bin/edit-guard.py)
+    hooks="$SELF/githooks"; cur="$(git -C "$MAIN" config --get core.hooksPath || true)"
+    case "${name:-on}" in
+      on)
+        if [ "$cur" != "$hooks" ]; then
+          if [ -n "$cur" ]; then git -C "$MAIN" config plans.chainHooksPath "$cur"; else git -C "$MAIN" config --unset plans.chainHooksPath 2> /dev/null || true; fi
+          git -C "$MAIN" config core.hooksPath "$hooks"
+        fi
+        git -C "$MAIN" config plans.guard on
+        echo "$repo: main checkout guarded (commits need wt.sh land or PLANS_MAIN_COMMIT=1; edits go to a worktree)$(git -C "$MAIN" config --get plans.chainHooksPath > /dev/null && echo "; its own hooks ($(git -C "$MAIN" config --get plans.chainHooksPath)) still run")" ;;
+      off)
+        ch="$(git -C "$MAIN" config --get plans.chainHooksPath || true)"
+        if [ "$cur" = "$hooks" ]; then
+          if [ -n "$ch" ]; then git -C "$MAIN" config core.hooksPath "$ch"; else git -C "$MAIN" config --unset core.hooksPath || true; fi
+        fi
+        git -C "$MAIN" config --unset plans.chainHooksPath 2> /dev/null || true
+        git -C "$MAIN" config --unset plans.guard 2> /dev/null || true
+        echo "$repo: main checkout not guarded" ;;
+      status) [ "$cur" = "$hooks" ] && [ "$(git -C "$MAIN" config --get plans.guard || true)" = on ] && echo "$repo: guarded" || echo "$repo: not guarded" ;;
+      *) usage ;;
+    esac ;;
   *) usage ;;
 esac

@@ -103,6 +103,13 @@ bash The-Plan/bin/wt.sh land YourRepo index "Search finds documents by meaning" 
 refuses a title or description that is not fit for a public repository, and squashes the branch into one commit. It never
 pushes.
 
+**The main checkout is guarded** once you turn it on per repository: `bash The-Plan/bin/wt.sh guard YourRepo` (`off` undoes
+it, `status` says which). A commit made in the main checkout is then refused unless `PLANS_MAIN_COMMIT=1` marks it
+sanctioned (`wt.sh land` sets it); the repository's own hooks still run, chained after the guard. Wire `bin/edit-guard.py` as a
+Claude Code `PreToolUse` hook on `Edit|Write|NotebookEdit` (its docstring has the snippet) and an edit there is refused too,
+pointing at a worktree; a file git ignores stays writable. In `LINKS.txt`, a line `copy <path>` marks a build output: each
+worktree gets its own copy (an APFS clone where it can), so its build cannot overwrite the main checkout's.
+
 ## When the console says ...
 
 What an agent does with each kind of instruction in the README's "Talking to the agent". The instruction's own words are

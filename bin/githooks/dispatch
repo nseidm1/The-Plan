@@ -1,0 +1,21 @@
+#!/bin/bash
+# githooks/dispatch - THE MAIN CHECKOUT GUARD's hooks folder (wt.sh guard <repo> points core.hooksPath here). Every hook name in
+# this folder links to this script. pre-commit refuses a commit made in the repository's MAIN checkout (where the git folder is the
+# common one, not a worktree's) unless PLANS_MAIN_COMMIT=1 marks it sanctioned: wt.sh land sets it for its squashed commit. Then,
+# for every hook, the repository's own hook of the same name runs from the folder it used before (git config plans.chainHooksPath,
+# relative to the worktree's top), so its formatting and message checks are kept.
+name="$(basename "$0")"
+if [ "$name" = pre-commit ] && [ -z "${PLANS_MAIN_COMMIT:-}" ]; then
+  gd="$(cd "$(git rev-parse --git-dir)" && pwd -P)"; cd_="$(cd "$(git rev-parse --git-common-dir)" && pwd -P)"
+  if [ "$gd" = "$cd_" ]; then
+    top="$(git rev-parse --show-toplevel)"; repo="$(basename "$top")"
+    echo "Refused: a commit in the main checkout of $repo. The main checkout only receives landings: make the change in a worktree" >&2
+    echo "(bash .workbench/wt.sh new $repo <name>) and land it (wt.sh land). A commit that must be made here: PLANS_MAIN_COMMIT=1 git commit ..." >&2
+    exit 1
+  fi
+fi
+chain="$(git config --get plans.chainHooksPath || true)"
+[ -n "$chain" ] || exit 0
+case "$chain" in /*) ;; *) chain="$(git rev-parse --show-toplevel)/$chain" ;; esac
+[ -x "$chain/$name" ] && exec "$chain/$name" "$@"
+exit 0
