@@ -57,6 +57,26 @@ check('the wake loop is listed', by.get('wake', {}).get('kind') == 'wake', list(
 check('agents first, wake last', rows[0]['kind'] == 'agent' and rows[-1]['kind'] == 'wake', [r['kind'] for r in rows])
 check('no wake row without a wake process', all(r['kind'] != 'wake' for r in P.background(ps='', now=now)))
 
+SNAP = "/bin/bash -c source /Users/x/.claude/shell-snapshots/snapshot-bash-1-a.sh 2>/dev/null || true && eval '{}' < /dev/null && pwd -P"
+procs = [
+    (101, 3 * 3600, SNAP.format('until ! pgrep -f "order.py" >/dev/null; do sleep 5; done; echo finished')),
+    (102, 600, SNAP.format(f'until grep -q DONE {log}; do sleep 10; done')),
+    (103, 7 * 3600, SNAP.format('while [ ! -f /tmp/x ]; do sleep 30; done')),
+    (104, 60, SNAP.format('cd /a && python3 .workbench/plans.py wake --max 50')),
+    (105, 60, '/usr/bin/python3 something else'),
+]
+rows = P.background(ps=ps, now=now, procs=procs)
+sh = {r['id']: r for r in rows if r['kind'] == 'shell'}
+check('a session shell task is a row', 'pid 102' in sh, list(sh))
+check('it shows the command, not the snapshot wrapper', 'pid 102' in sh and sh['pid 102']['what'].startswith('until grep -q DONE'), sh.get('pid 102'))
+check('a shell naming a running step log is tied to that step', 'pid 102' in sh and [s['id'] for s in sh['pid 102']['steps']] == ['A1'], sh.get('pid 102'))
+check('a pgrep wait that matches itself is stale', 'pid 101' in sh and 'never ends' in sh['pid 101']['stale'], sh.get('pid 101'))
+check('a wait loop past 6 h is stale', 'pid 103' in sh and '7 h' in sh['pid 103']['stale'], sh.get('pid 103'))
+check('a young wait is not stale', 'pid 102' in sh and not sh['pid 102']['stale'], sh.get('pid 102'))
+check('the wake shell is not listed twice', 'pid 104' not in sh, list(sh))
+check('a process outside a session shell is not listed', 'pid 105' not in sh, list(sh))
+check('shells sort after agents and before the wake', [r['kind'] for r in rows].index('shell') > 0 and rows[-1]['kind'] == 'wake', [r['kind'] for r in rows])
+
 P.export()
 D = json.load(open(P.OUT))
 check('export carries background', isinstance(D.get('background'), list) and any(r['id'] == 'agentone1' for r in D['background']), D.get('background'))

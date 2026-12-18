@@ -369,7 +369,7 @@ def tail_line(path, size=8192):
     return ''
 
 
-def background(ps=None, now=None):
+def background(ps=None, now=None, procs=None):
     """THE STATE CARD (the person, 2026-12-18: "a card on top of plan called state that express all ongoing background tasks, what
     their purpose is, and what plan step they are associated with"). One row per thing running in the background:
       agent    a subagent working steps (agent_id recorded at launch, no agent-ended yet), grouped by agent: every step it holds
@@ -415,6 +415,39 @@ def background(ps=None, now=None):
         rows.append({'kind': 'job', 'id': j['name'], 'what': j.get('what', ''), 'machine': j.get('machine', ''), 'since': j.get('since') or 0,
                      'log': j.get('log', ''), 'live': live,
                      'steps': [{'plan': j['plan'], 'id': j.get('step', ''), 'step': '', 'status': ''}] if j.get('plan') else []})
+    # (SHELL TASKS (the person, 2026-12-18: "the board shows 5 but the Claude app shows 11"): a session's background shell - a wait
+    #  loop, a long run - is a process started through the session's shell snapshot. Each is a row with its command, linked to the
+    #  running step whose log it names. STALE when it can never end: a wait on pgrep -f whose pattern is in its own command line
+    #  (it always finds itself; seven such loops sat 3 to 29 h today), or a wait loop older than 6 h)
+    if procs is None:
+        procs = []
+        for l in subprocess.run(['ps', '-axo', 'pid=,etime=,command='], capture_output=True, text=True).stdout.splitlines():
+            f = l.split(None, 2)
+            if len(f) == 3: procs.append((int(f[0]), etime_s(f[1]), f[2]))
+    logs = {}
+    for lp in sorted(glob.glob(os.path.join(LEDGERS, '*.json'))):
+        try: L = json.load(open(lp))
+        except (OSError, ValueError): continue
+        for st in L.get('steps') or []:
+            if st.get('status') == 'running' and st.get('log'):
+                logs[st['log']] = {'plan': L['plan'], 'num': L.get('num'), 'id': st['id'], 'step': st.get('step', ''), 'status': 'running'}
+    mine, x = set(), os.getpid()   # (the shell running this very export is not a background task)
+    while x > 1 and x not in mine:
+        mine.add(x)
+        try: x = int(subprocess.run(['ps', '-o', 'ppid=', '-p', str(x)], capture_output=True, text=True).stdout.strip() or 1)
+        except ValueError: break
+    for pid, age, cmd in procs:
+        if 'shell-snapshots/snapshot-bash-' not in cmd or pid in mine: continue
+        m = re.search(r"eval '(.*)' < /dev/null", cmd, re.S) or re.search(r'eval (.*)', cmd, re.S)
+        body = (m.group(1) if m else cmd).replace("'\"'\"'", "'")
+        if re.search(r'plans\.py wake', body): continue  # (the wake has its own row)
+        selfmatch = any(p in body for p in re.findall(r'pgrep -f[l]* "([^"]+)"', body))
+        loop = bool(re.search(r'\b(until|while)\b', body))
+        stale = ('never ends: it waits on pgrep -f for a pattern in its own command line, so it always finds itself' if selfmatch and loop
+                 else f'a wait loop running {age // 3600} h' if loop and age > 6 * 3600 else '')
+        steps = [s for lg, s in logs.items() if lg and lg in body]
+        rows.append({'kind': 'shell', 'id': f'pid {pid}', 'what': ' '.join(body.split())[:300], 'steps': steps, 'machine': 'mac',
+                     'since': now - age, 'log': '', 'live': True, 'stale': stale})
     if re.search(r'plans\.py wake', ps):
         rows.append({'kind': 'wake', 'id': 'wake', 'what': 'Wakes the consultant when a step ends, a machine frees for a waiting step, '
                      'or a watched log goes quiet', 'steps': [], 'machine': 'mac', 'since': 0, 'log': '', 'live': True})
@@ -426,7 +459,7 @@ def background(ps=None, now=None):
             except OSError: r['log_at'] = 0
             # (an agent is a session, not a process the Mac can see: it reads live while its log moved in the last hour)
             if r['kind'] == 'agent' and r['log_at'] and now - r['log_at'] < 3600: r['live'] = True
-    order = {'agent': 0, 'process': 1, 'job': 2, 'wake': 3}
+    order = {'agent': 0, 'process': 1, 'shell': 2, 'job': 3, 'wake': 4}
     rows.sort(key=lambda r: (order.get(r['kind'], 9), -(r.get('since') or 0)))
     return rows
 
