@@ -16,6 +16,18 @@ check 'a pid that cannot be resolved is ignored' '! printf "%s\n" "$out" | grep 
 check 'a sibling worktree whose name only starts the same (ab vs abc) is not this one' '! printf "%s\n" "$out" | grep -q "^200"'
 check 'an open file inside the worktree counts, and the folder itself counts' 'printf "%s\n" "$out" | grep -q "^400 reader"'
 check 'each process is named once' '[ "$(printf "%s\n" "$out" | wc -l | tr -d " ")" = 2 ]'
+# DOCKERHOLD: Docker's VM holds the worktree only while a container runs (lsof cuts its name at 31 characters)
+printf 'p500\nccom.apple.Virtualization.Virtua\nn%s/native/f\np501\nccom.docker.virtualization\nn%s/native\np502\ncsleep\nn%s/Repo\n' "$W" "$W" "$W" > "$T/vm"
+check 'the VM holds the worktree while a container runs' '[ "$(python3 "$BIN/inuse.py" "$W" "$T/vm" containers | wc -l | tr -d " ")" = 3 ]'
+check 'with no container the VM is not work, and other processes still are' '[ "$(python3 "$BIN/inuse.py" "$W" "$T/vm" none)" = "502 sleep" ]'
+check 'when docker cannot say, the VM counts' 'python3 -c "
+import sys; sys.path.insert(0, \"$BIN\"); import inuse, subprocess
+def boom(*a, **k): raise OSError()
+class R: returncode = 1; stdout = \"\"
+class E: returncode = 0; stdout = \"\\n\"
+class C: returncode = 0; stdout = \"abc\\n\"
+assert inuse.containers_running(boom) is None and inuse.containers_running(lambda *a, **k: R()) is None
+assert inuse.containers_running(lambda *a, **k: E()) is False and inuse.containers_running(lambda *a, **k: C()) is True"'
 # real processes
 P="$T/Public"; mkdir -p "$P/.workbench" "$P/.worktrees/w1/Repo" "$P/.worktrees/w2/Repo" "$P/other"
 export PLANS_DIR="$P/.workbench"; unset PLANS_PROJECT

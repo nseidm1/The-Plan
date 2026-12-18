@@ -801,7 +801,7 @@ def main(a):
         lo = subprocess.Popen(['lsof', '-nP', '-Fpcn'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True); kids.add(str(lo.pid))
         lo_out = lo.communicate()[0]
         # (a process counts when it is alive and its working folder or an open file is inside the worktree: bin/inuse.py)
-        pids = [p for p, c in inuse.find(os.path.realpath(wt), lo_out, skip=anc | kids)] if os.path.isdir(wt) else []
+        pids = [p for p, c in inuse.find(os.path.realpath(wt), lo_out, skip=anc | kids, vm_idle=inuse.containers_running() is False)] if os.path.isdir(wt) else []
         if pids:
             print(f'{a[1]}: {len(pids)} live process(es) work in {wt} (pids {", ".join(pids[:8])}): it is in use'); sys.exit(1)
         print(f'{a[1]}: nothing runs in it'); return

@@ -25,8 +25,25 @@ def inside(wt, path):
     return path == wt or path.startswith(wt + '/')
 
 
-def find(wt, lsof_text, skip=(), is_alive=alive):
-    """[(pid, command)] of the live processes, not in skip, with a path inside wt in the lsof field text."""
+# (DOCKERHOLD 2026-12-18: Docker's own VM keeps file handles under the worktree after tool/build_native_npu.sh has finished (the
+# build mounts native/ into it), so every landing after an engine rebuild was refused and agents landed with WT_LAND_BUSY=1.
+# The VM is the machine Docker runs in, not work: it counts only while a container runs. lsof cuts the name at 31 characters.)
+VM_COMMANDS = ('com.apple.Virtualization', 'com.docker.virtualization')
+
+
+def containers_running(run=subprocess.run):
+    """True when a container runs, False when docker answers with none, None when it cannot say (then the VM counts)."""
+    try:
+        r = run(['docker', 'ps', '-q'], capture_output=True, text=True, timeout=8)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if r.returncode != 0: return None
+    return bool(r.stdout.strip())
+
+
+def find(wt, lsof_text, skip=(), is_alive=alive, vm_idle=False):
+    """[(pid, command)] of the live processes, not in skip, with a path inside wt in the lsof field text.
+    vm_idle: no container runs, so a virtual machine's handles (VM_COMMANDS) are not work."""
     pid, cmds, order = None, {}, []
     for line in lsof_text.splitlines():
         if not line: continue
@@ -37,10 +54,13 @@ def find(wt, lsof_text, skip=(), is_alive=alive):
             cmds[pid] = val
         elif tag == 'n' and pid and inside(wt, val) and pid not in order:
             order.append(pid)
-    return [(p, cmds.get(p, '')) for p in order if p not in skip and p.isdigit() and is_alive(p)]
+    return [(p, cmds.get(p, '')) for p in order if p not in skip and p.isdigit() and is_alive(p)
+            and not (vm_idle and cmds.get(p, '').startswith(VM_COMMANDS))]
 
 
 if __name__ == '__main__':
-    # inuse.py <worktree> <lsof field file>  (a test's fake process table; every pid counts as alive unless it is 999999)
+    # inuse.py <worktree> <lsof field file> [containers|none]  (a test's fake process table; every pid counts as alive unless it
+    # is 999999; the third word says whether a container runs: none = no, anything else or absent = yes)
     t = open(sys.argv[2]).read()
-    for p, c in find(sys.argv[1], t, is_alive=lambda x: x != '999999'): print(p, c)
+    idle = len(sys.argv) > 3 and sys.argv[3] == 'none'
+    for p, c in find(sys.argv[1], t, is_alive=lambda x: x != '999999', vm_idle=idle): print(p, c)
