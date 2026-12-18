@@ -353,6 +353,11 @@ def export_rank(p):
 JOBS = os.path.join(WB, 'jobs.json')
 
 
+def job_owns():
+    """every <kind>:<what> a registered standing job owns (jobs.json, plans.py job add --owns): hygiene counts these owned"""
+    return {r for j in jobs_load() for r in j.get('owns') or []}
+
+
 def jobs_load():
     try: return json.load(open(JOBS))
     except (OSError, ValueError): return []
@@ -995,7 +1000,7 @@ def main(a):
         return
     if a and a[0] == 'job':
         # (A STANDING JOB on the state card: something that runs for hours and belongs to no one agent - a model server, a tunnel.
-        #  job add <name> "<what it is for>" [--plan P] [--step S] [--machine M] [--check "<process regex>"] [--url <health address>] [--log <path>]; job rm <name>; job)
+        #  job add <name> "<what it is for>" [--plan P] [--step S] [--machine M] [--check "<process regex>"] [--url <health address>] [--owns "<kind>:<what> ..."] [--log <path>]; job rm <name>; job)
         J = jobs_load()
         if len(a) == 1:
             for j in J: print(f"{j['name']}: {j.get('what', '')}" + (f" ({j['plan']} {j.get('step', '')})" if j.get('plan') else ''))
@@ -1005,13 +1010,17 @@ def main(a):
             J = [j for j in J if j['name'] != a[2]]
         elif a[1] == 'add' and len(a) > 3 and a[3].strip():
             jo = dict(zip(a[4::2], a[5::2]))
-            bad = [k for k in jo if k not in ('--plan', '--step', '--machine', '--check', '--log', '--url')]
+            bad = [k for k in jo if k not in ('--plan', '--step', '--machine', '--check', '--log', '--url', '--owns')]
             if bad or len(a[4:]) % 2: die('job add <name> "<what>" [--plan P] [--step S] [--machine M] [--check "<regex>"] [--log <path>]')
             if '--check' in jo:
                 try: re.compile(jo['--check'])
                 except re.error as e: die(f'--check is not a regex: {e}')
+            # (--owns "<kind>:<what> ...": what the job holds (a server:<port>, a halo:<job>), so hygiene counts it owned while
+            #  the job is registered, as a running step's owns are; the person, 2026-12-18: "Yes" to JOBSOWNED)
+            ow = jo.pop('--owns', '').split()
+            if any(':' not in x for x in ow): die('--owns takes "<kind>:<what> ...", e.g. --owns "server:8952 halo:qwen4-omp2"')
             J = [j for j in J if j['name'] != a[2]] + [{'name': a[2], 'what': a[3], 'since': time.time(),
-                                                        **{k[2:]: v for k, v in jo.items()}}]
+                                                        **{k[2:]: v for k, v in jo.items()}, **({'owns': ow} if ow else {})}]
         else: die('job add <name> "<what it is for>" [--plan P] [--step S] [--machine M] [--check "<regex>"] [--log <path>] | job rm <name> | job')
         tmp = f'{JOBS}.{os.getpid()}.tmp'; json.dump(J, open(tmp, 'w'), indent=1); os.replace(tmp, JOBS)
         export(); print(f'{len(J)} standing job(s)'); return
