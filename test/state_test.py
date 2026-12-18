@@ -77,6 +77,25 @@ check('the wake shell is not listed twice', 'pid 104' not in sh, list(sh))
 check('a process outside a session shell is not listed', 'pid 105' not in sh, list(sh))
 check('shells sort after agents and before the wake', [r['kind'] for r in rows].index('shell') > 0 and rows[-1]['kind'] == 'wake', [r['kind'] for r in rows])
 
+import http.server, threading  # noqa: E402
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200 if self.path == '/health' else 503); self.end_headers(); self.wfile.write(b'{}')
+    def log_message(self, *a): pass
+srv = http.server.HTTPServer(('127.0.0.1', 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
+port = srv.server_address[1]
+json.dump([{'name': 'up', 'what': 'answers', 'url': f'http://127.0.0.1:{port}/health'},
+           {'name': 'sick', 'what': 'answers 503', 'url': f'http://127.0.0.1:{port}/bad'},
+           {'name': 'gone', 'what': 'nothing there', 'url': 'http://127.0.0.1:9/health'},
+           {'name': 'tunneldown', 'what': 'its tunnel process is gone', 'check': 'no-such-process', 'url': f'http://127.0.0.1:{port}/health'}],
+          open(P.JOBS, 'w'))
+j = {r['id']: r for r in P.background(ps=ps, now=now, procs=[]) if r['kind'] == 'job'}
+check('a job whose health address answers is live', j.get('up', {}).get('live') is True, j.get('up'))
+check('a job answering 503 is not live', j.get('sick', {}).get('live') is False, j.get('sick'))
+check('a job with nothing at its address is not live', j.get('gone', {}).get('live') is False, j.get('gone'))
+check('a failed process check is not overridden by the address', j.get('tunneldown', {}).get('live') is False, j.get('tunneldown'))
+srv.shutdown()
+
 P.export()
 D = json.load(open(P.OUT))
 check('export carries background', isinstance(D.get('background'), list) and any(r['id'] == 'agentone1' for r in D['background']), D.get('background'))

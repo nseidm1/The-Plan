@@ -369,6 +369,14 @@ def tail_line(path, size=8192):
     return ''
 
 
+def url_ok(url, timeout=2.0):
+    """does a health address answer 2xx within the timeout"""
+    import urllib.request
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as r: return 200 <= r.status < 300
+    except Exception: return False
+
+
 def background(ps=None, now=None, procs=None):
     """THE STATE CARD (the person, 2026-12-18: "a card on top of plan called state that express all ongoing background tasks, what
     their purpose is, and what plan step they are associated with"). One row per thing running in the background:
@@ -412,6 +420,10 @@ def background(ps=None, now=None, procs=None):
         if j.get('check'):
             try: live = bool(re.search(j['check'], ps))
             except re.error: live = None
+        if j.get('url') and live is not False:
+            # (A JOB ON ANOTHER MACHINE (the Halo's coding model): the Mac cannot see its process, but can ask it. --url is a health
+            #  address reached from here (a tunnel's local port): live when it answers 2xx within 2 s, not live when it does not)
+            live = url_ok(j['url'])
         rows.append({'kind': 'job', 'id': j['name'], 'what': j.get('what', ''), 'machine': j.get('machine', ''), 'since': j.get('since') or 0,
                      'log': j.get('log', ''), 'live': live,
                      'steps': [{'plan': j['plan'], 'id': j.get('step', ''), 'step': '', 'status': ''}] if j.get('plan') else []})
@@ -976,7 +988,7 @@ def main(a):
         return
     if a and a[0] == 'job':
         # (A STANDING JOB on the state card: something that runs for hours and belongs to no one agent - a model server, a tunnel.
-        #  job add <name> "<what it is for>" [--plan P] [--step S] [--machine M] [--check "<process regex>"] [--log <path>]; job rm <name>; job)
+        #  job add <name> "<what it is for>" [--plan P] [--step S] [--machine M] [--check "<process regex>"] [--url <health address>] [--log <path>]; job rm <name>; job)
         J = jobs_load()
         if len(a) == 1:
             for j in J: print(f"{j['name']}: {j.get('what', '')}" + (f" ({j['plan']} {j.get('step', '')})" if j.get('plan') else ''))
@@ -986,7 +998,7 @@ def main(a):
             J = [j for j in J if j['name'] != a[2]]
         elif a[1] == 'add' and len(a) > 3 and a[3].strip():
             jo = dict(zip(a[4::2], a[5::2]))
-            bad = [k for k in jo if k not in ('--plan', '--step', '--machine', '--check', '--log')]
+            bad = [k for k in jo if k not in ('--plan', '--step', '--machine', '--check', '--log', '--url')]
             if bad or len(a[4:]) % 2: die('job add <name> "<what>" [--plan P] [--step S] [--machine M] [--check "<regex>"] [--log <path>]')
             if '--check' in jo:
                 try: re.compile(jo['--check'])
