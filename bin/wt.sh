@@ -10,7 +10,9 @@
 #                                        and branch are then removed. A repository whose project file names a landing window
 #                                        (LAND_WINDOW) lands only when its program says so: while its own long run goes, the
 #                                        landing is QUEUED, says so and exits 0, and the program lands the queue later.
-#                                        WT_LAND_NOW=1 lands at once regardless
+#                                        WT_LAND_NOW=1 lands at once regardless. A queued landing the window program then refuses
+#                                        is said to be still queued: its own `land` completes it, its `unqueue <name>` drops it. A body
+#                                        file kept in the worktree's own folder (.worktrees/<name>/) goes with the landing
 #   bash wt.sh scratch <repo> <name> [<base>]   as new, for a worktree that is NEVER landed (a measurement's baseline, a build to
 #                                        try): recorded as scratch (.worktrees/<name>/.scratch-<repo>: the commit it was cut from),
 #                                        so prune can take it back; land refuses it
@@ -149,7 +151,14 @@ case "$what" in
       case "$wcode" in
         0) echo "$wline"; trap 'python3 "$rsi" release --pid '"$$"' > /dev/null 2>&1 || true' EXIT ;;
         3) echo "$wline"; exit 0 ;;
-        4) echo "$wline"; exec python3 "$rsi" land ;;
+        # (EXIT 4, THE QUEUE DRAINED NOW: the program's `land` is run here, and where it leaves this landing queued (it exits
+        # nonzero: refused, or a pass still running; its own output above says which) the next step is said, 2026-12-18: the
+        # bare "refused" left a person to find that `land` is also what retries a refused landing)
+        4) echo "$wline"; lcode=0; python3 "$rsi" land || lcode=$?
+           if [ "$lcode" != 0 ]; then
+             echo "wt.sh land: $name is still queued, not merged (the line above says why: refused, or a pass still running). Fix that, then 'python3 $rsi land' completes it (it retries a refused landing); 'python3 $rsi unqueue $name' drops it. The branch stays at $dir." >&2
+           fi
+           exit "$lcode" ;;
         *) echo "$wline" >&2; echo "Refusing: the landing window could not be read ($rsi window, exit $wcode); nothing landed. WT_LAND_NOW=1 lands regardless." >&2; exit 1 ;;
       esac
     fi
@@ -212,6 +221,8 @@ case "$what" in
     # each worktree landed as, so the training board's Review tab can say "landed from work/<name>"; a clone has no ledger)
     [ -d "$PUB/.workbench" ] && printf '{"repo":"%s","sha":"%s","branch":"%s","at":%s}\n' "$repo" "$(git -C "$MAIN" rev-parse HEAD)" "$br" "$(date +%s)" >> "$PUB/.workbench/landings.jsonl"
     git -C "$MAIN" worktree remove --force "$dir"
+    # (a body file kept in this worktree's own folder, beside the checkout, goes with it: it would keep the folder from being tidied)
+    case "${5:-}" in "$PUB/.worktrees/$name/"*) rm -f "$5" ;; esac
     tidy "$name"
     git -C "$MAIN" branch -q -D "$br"   # (squashed: its commits are not on main by name)
     echo "Not pushed: $(git -C "$MAIN" rev-list --count "@{upstream}..HEAD" 2> /dev/null || echo '?') commit(s) on $base wait for the person's push."

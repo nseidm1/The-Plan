@@ -72,5 +72,43 @@ check 'WT_LAND_NOW=1 lands at once, with a landing window named in the project f
 check 'the landing unqueues its name from the landing window' '[ -f "$T/rsi-args" ] && grep -qx "unqueue unqueued" "$T/rsi-args"'
 unset PLANS_PROJECT
 
+# (A QUEUED LANDING THAT IS REFUSED SAYS WHAT COMPLETES IT, 2026-12-18: wt.sh land printed the window program's "refused" and stopped,
+# leaving a person to find that the program's own `land` retries a refused landing. A fake window program that answers `window` with
+# exit 4 (queued behind others) and `land` with a refusal, as the real one does.)
+cat > "$T/rsi2.py" <<PYEOF
+import sys
+a = sys.argv[1:]
+if a[0] == 'window': print('Queued behind 1 earlier landing(s), no pass running: landing them in order now (rsi.py land).'); sys.exit(4)
+if a[0] == 'land': print('{"queued": ["queuedref"], "refused": "exit 1: does not land cleanly"}'); sys.exit(1)
+sys.exit(0)
+PYEOF
+printf 'LAND_WINDOW = {"Other": "%s"}\n' "$T/rsi2.py" > "$T/plan_project2.py"
+export PLANS_PROJECT="$T/plan_project2.py"
+wt new Other queuedref > /dev/null 2>&1
+echo change > "$W/queuedref/Other/new.txt"; git -C "$W/queuedref/Other" add -A; git -C "$W/queuedref/Other" commit -qm "The change"
+wt land Other queuedref "A title" > "$T/queued" 2>&1; code=$?
+check 'a queued landing the window program refuses: nonzero, and the branch is kept' '[ $code != 0 ] && [ -d "$W/queuedref/Other" ]'
+check 'it says the landing is still queued, that the window program'"'"'s `land` completes it, and how to drop it' \
+  'grep -q "still queued" "$T/queued" && grep -q "rsi2.py land" "$T/queued" && grep -q "rsi2.py unqueue queuedref" "$T/queued"'
+unset PLANS_PROJECT
+
+# (THE BODY FILE LEFT BEHIND, 2026-12-18: a body file kept in .worktrees/<name>/ beside the checkout stopped the folder from being
+# tidied after the landing: it stayed with just that file. A body file inside the landed worktree's own folder goes with it; one
+# anywhere else is never touched.)
+wt new Repo withbody > /dev/null 2>&1
+echo change > "$W/withbody/Repo/body.txt"; git -C "$W/withbody/Repo" add -A; git -C "$W/withbody/Repo" commit -qm "The change"
+printf 'Why it changed, in plain words.\n' > "$W/withbody/message.txt"
+wt land Repo withbody "A title with a body" "$W/withbody/message.txt" > "$T/withbody" 2>&1; code=$?
+check 'a landing with its body file kept in the worktree'"'"'s folder lands' '[ $code = 0 ] && [ "$(git -C "$P/Repo" log -1 --format=%s)" = "A title with a body" ]'
+check 'the folder under .worktrees is tidied: the body file goes with it' '[ ! -e "$W/withbody" ]'
+check 'the body reached the commit' 'git -C "$P/Repo" log -1 --format=%b | grep -q "Why it changed"'
+mkdir -p "$T/elsewhere"; printf 'Kept outside.\n' > "$T/elsewhere/body.txt"
+wt new Repo outbody > /dev/null 2>&1
+echo change > "$W/outbody/Repo/o.txt"; git -C "$W/outbody/Repo" add -A; git -C "$W/outbody/Repo" commit -qm "The change"
+wt land Repo outbody "A title, body elsewhere" "$T/elsewhere/body.txt" > "$T/outbody" 2>&1; code=$?
+check 'a body file outside the repository and its worktree folder lands and is left where it is' '[ $code = 0 ] && [ -f "$T/elsewhere/body.txt" ] && [ ! -e "$W/outbody" ]'
+(cd "$T/elsewhere" && python3 "$P/The-Plan/bin/public_text.py" message "$T/elsewhere/body.txt" > /dev/null 2>&1)
+check 'public_text.py reads a message file from outside any repository' '[ $? = 0 ]'
+
 [ "$fails" = 0 ] && echo "all passed" || echo "$fails failed"
 exit $((fails > 0))
