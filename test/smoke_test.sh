@@ -80,6 +80,8 @@ has 'the plan file shows the rules' '^1\. [0-9-]+: "Treat my bars as trade-offs,
 check 'a brief after the rule' P brief demo S2 --task "$tmp/task.md" --log "$tmp/s2b.log" --machine none
 has 'every brief carries the rules and the order' 'DIRECTION .*Treat my bars as trade-offs, not gates.*standing order: S2, S1.*cap \$75' cat "$PLANS_DIR/scratch/briefs/demo-S2.md"
 has 'every brief says a recommendation becomes a step' '^RECOMMEND: ' cat "$PLANS_DIR/scratch/briefs/demo-S2.md"
+has 'every brief carries PROOF (a fix with a test that fails without it)' '^PROOF: a fix lands with a test that fails without it' cat "$PLANS_DIR/scratch/briefs/demo-S2.md"
+has 'every brief carries LIVE CHECK' '^LIVE CHECK: a change people will see' cat "$PLANS_DIR/scratch/briefs/demo-S2.md"
 check 'unrule' P unrule demo 1
 has 'withdrawn' 'no rules|standing order' P rules demo
 has 'the order is in the ledger with its cap' '"order": ?\["S2", ?"S1"\].*"spend_cap": ?75' python3 -c "import json,os;print(json.dumps(json.load(open(os.environ['PLANS_DIR']+'/plans/demo.json'))))"

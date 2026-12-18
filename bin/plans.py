@@ -573,7 +573,11 @@ def shlex_q(x):
 
 BRIEFS = os.path.join(WB, 'scratch', 'briefs')
 BRIEF_RULES = list(_pj('BRIEF_RULES') or [])   # (the project's own rules, (MARK:, text), after MONITORABLE)
-BRIEF_MARKS = ('SCOPE:', 'MONITORABLE:', 'WAITING:') + tuple(m for m, _ in BRIEF_RULES) + ('HYGIENE:', 'MEASURE:', 'END:')
+BRIEF_MARKS = ('SCOPE:', 'MONITORABLE:', 'WAITING:') + tuple(m for m, _ in BRIEF_RULES) + ('HYGIENE:', 'MEASURE:', 'PROOF:', 'LIVE CHECK:', 'END:')
+# (PROOF and LIVE CHECK, the person 2026-12-17, "add both": a local model's test passed with its fix reverted (it proved nothing), and two UI
+#  changes passed every test and screenshot while one of them did not work in the running app. The rule is The-Plan's; how a project checks
+#  its running product is the project's LIVE_CHECK, added to the rule's sentence)
+LIVE_CHECK = _pj('LIVE_CHECK') or ''
 BRIEF_SCOPE = _pj('BRIEF_SCOPE') or ('you work for the session that launched you, only under {root}/, never git push. {land} '
                                      'Work files go in the folder of your log below.')
 
@@ -604,6 +608,8 @@ WAITING: a long job (a queue of plays, a benchmark, a training run, a build) run
 {direction}{extra}RECOMMEND: a follow-up you recommend is a line of its own in your report, named so it can become a plan step; never leave one only in prose.
 HYGIENE: register everything you start that outlives a command, the moment it exists: {P} owns {plan} {sid} {kinds}. Stop and remove it before you end; one that must stay is released with its reason: {P} release {plan} {sid} <kind>:<what> "<why>". The step cannot be set done while anything it owns is still there.
 MEASURE: never quote a number from an unfinished run; give n and spread (se or a 95% interval); time or measure the unchanged thing twice where noise matters; say the spend.
+PROOF: a fix lands with a test that fails without it: revert the fix, see the test fail, restore it, see it pass, and say so in the report; a test that passes either way proves nothing.
+LIVE CHECK: a change people will see or use is checked in the running product before it lands, not only in tests or test pictures; say what you saw.{(' ' + LIVE_CHECK) if LIVE_CHECK else ''}
 END: {P} set {plan} {sid} done "<one-line result>" (or failed "<why>"); retry once on FileNotFoundError on plans.json.tmp. Your final message is the report: plain English, numbers with n and spread, what landed (commit) or not, what you recommend next.
 """
 
