@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""inuse.py - which running processes work inside a worktree (what `plans.py inuse` and so `wt.sh land` ask).
+
+A process counts only when it is alive now (ps resolves its pid, and it is not a zombie), is not one of the asker's own
+processes, and has its working folder or an open file INSIDE the worktree (the folder itself or a path under it, at a path
+boundary: .worktrees/ab never matches .worktrees/abc). The input is lsof's field output (-Fpcn): a block opens at each
+`p<pid>` line and its `n<path>` lines belong to that pid until the next `p` line. Found 2026-12-17: a landing refused twice
+naming pids that were gone or another project's; the old reader cut the text at a newline-p (dropping the first block) and
+matched the folder as a substring of the whole block.
+"""
+import subprocess, sys
+
+
+def alive(pid):
+    """True when ps resolves the pid to a live (not zombie) process."""
+    r = subprocess.run(['ps', '-o', 'stat=', '-p', str(pid)], capture_output=True, text=True)
+    s = r.stdout.strip()
+    return r.returncode == 0 and bool(s) and not s.startswith('Z')
+
+
+def inside(wt, path):
+    wt = wt.rstrip('/')   # (lsof prints real paths; the caller gives the worktree's real path too: /var is /private/var)
+    path = path.rstrip('/')
+    if path.endswith(' (deleted)'): path = path[:-len(' (deleted)')]
+    return path == wt or path.startswith(wt + '/')
+
+
+def find(wt, lsof_text, skip=(), is_alive=alive):
+    """[(pid, command)] of the live processes, not in skip, with a path inside wt in the lsof field text."""
+    pid, cmds, order = None, {}, []
+    for line in lsof_text.splitlines():
+        if not line: continue
+        tag, val = line[0], line[1:]
+        if tag == 'p':
+            pid = val.strip(); cmds.setdefault(pid, '')
+        elif tag == 'c' and pid:
+            cmds[pid] = val
+        elif tag == 'n' and pid and inside(wt, val) and pid not in order:
+            order.append(pid)
+    return [(p, cmds.get(p, '')) for p in order if p not in skip and p.isdigit() and is_alive(p)]
+
+
+if __name__ == '__main__':
+    # inuse.py <worktree> <lsof field file>  (a test's fake process table; every pid counts as alive unless it is 999999)
+    t = open(sys.argv[2]).read()
+    for p, c in find(sys.argv[1], t, is_alive=lambda x: x != '999999'): print(p, c)

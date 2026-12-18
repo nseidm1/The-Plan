@@ -797,13 +797,13 @@ def main(a):
             try: x = int(subprocess.run(['ps', '-o', 'ppid=', '-p', str(x)], capture_output=True, text=True).stdout.strip() or 1)
             except ValueError: break
         kids = set(subprocess.run(['pgrep', '-P', str(os.getpid())], capture_output=True, text=True).stdout.split())
-        lo = subprocess.Popen(['lsof', '-nP', '-d', 'cwd', '-Fpn'], stdout=subprocess.PIPE, text=True); kids.add(str(lo.pid))
+        import inuse
+        lo = subprocess.Popen(['lsof', '-nP', '-Fpcn'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True); kids.add(str(lo.pid))
         lo_out = lo.communicate()[0]
-        for l in (lo_out.split('\np')[1:] if os.path.isdir(wt) else []):
-            pid, _, rest = l.partition('\n')
-            if (f'n{wt}\n' in rest + '\n' or f'n{wt}/' in rest) and pid.strip('p') not in anc and pid.strip('p') not in kids: pids.append(pid.strip('p'))
+        # (a process counts when it is alive and its working folder or an open file is inside the worktree: bin/inuse.py)
+        pids = [p for p, c in inuse.find(os.path.realpath(wt), lo_out, skip=anc | kids)] if os.path.isdir(wt) else []
         if pids:
-            print(f'{a[1]}: {len(pids)} process(es) have their working folder in {wt} (pids {", ".join(pids[:8])}): it is in use'); sys.exit(1)
+            print(f'{a[1]}: {len(pids)} live process(es) work in {wt} (pids {", ".join(pids[:8])}): it is in use'); sys.exit(1)
         print(f'{a[1]}: nothing runs in it'); return
     if a and a[0] in (_pj('COMMANDS') or {}):
         # (a command the project file adds, e.g. a registry of the servers up: it is given this module and its arguments)
