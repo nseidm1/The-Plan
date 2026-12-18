@@ -223,6 +223,10 @@ case "$what" in
     git -C "$MAIN" worktree remove --force "$dir"
     # (a body file kept in this worktree's own folder, beside the checkout, goes with it: it would keep the folder from being tidied)
     case "${5:-}" in "$PUB/.worktrees/$name/"*) rm -f "$5" ;; esac
+    # (and any other loose file an agent put in that folder - msg.txt, body.txt, notes - goes too, 2026-12-18: each kept the folder
+    # from being tidied. Only plain files at the folder's top: a sibling repo's worktree (a folder) and any .scratch-* record are
+    # never touched, and the folder is then removed by tidy only when nothing else is left in it)
+    find "$PUB/.worktrees/$name" -mindepth 1 -maxdepth 1 -type f ! -name '.scratch-*' -delete 2> /dev/null || true
     tidy "$name"
     git -C "$MAIN" branch -q -D "$br"   # (squashed: its commits are not on main by name)
     echo "Not pushed: $(git -C "$MAIN" rev-list --count "@{upstream}..HEAD" 2> /dev/null || echo '?') commit(s) on $base wait for the person's push."

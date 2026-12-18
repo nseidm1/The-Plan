@@ -110,5 +110,21 @@ check 'a body file outside the repository and its worktree folder lands and is l
 (cd "$T/elsewhere" && python3 "$P/The-Plan/bin/public_text.py" message "$T/elsewhere/body.txt" > /dev/null 2>&1)
 check 'public_text.py reads a message file from outside any repository' '[ $? = 0 ]'
 
+# (EXTRA FILES LEFT IN THE WORKTREE'S FOLDER, 2026-12-18: files an agent put in .worktrees/<name>/ (msg.txt, body.txt, notes) that
+# were not the landing's own body file kept the folder from being tidied. The folder goes with the landing; but a SIBLING repo's
+# worktree under the same name, and its scratch record, are never touched.)
+wt new Repo extras > /dev/null 2>&1
+echo change > "$W/extras/Repo/x.txt"; git -C "$W/extras/Repo" add -A; git -C "$W/extras/Repo" commit -qm "The change"
+printf 'title\n' > "$W/extras/msg.txt"; printf 'body\n' > "$W/extras/body.txt"
+wt land Repo extras "A title with extras" > "$T/extras" 2>&1; code=$?
+check 'a landing with extra files left in the worktree'"'"'s folder lands' '[ $code = 0 ] && [ "$(git -C "$P/Repo" log -1 --format=%s)" = "A title with extras" ]'
+check 'the folder is removed with its extra files (msg.txt, body.txt)' '[ ! -e "$W/extras" ]'
+wt new Repo twin > /dev/null 2>&1; wt new Other twin > /dev/null 2>&1
+echo change > "$W/twin/Repo/y.txt"; git -C "$W/twin/Repo" add -A; git -C "$W/twin/Repo" commit -qm "The change"
+printf 'x\n' > "$W/twin/msg.txt"
+wt land Repo twin "A title with a twin" > "$T/twin" 2>&1; code=$?
+check 'a sibling repo'"'"'s worktree of the same name survives the landing' '[ $code = 0 ] && [ -d "$W/twin/Other" ] && [ ! -e "$W/twin/Repo" ]'
+check 'and the folder is kept while it is there' '[ -d "$W/twin" ]'
+
 [ "$fails" = 0 ] && echo "all passed" || echo "$fails failed"
 exit $((fails > 0))
