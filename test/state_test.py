@@ -115,5 +115,14 @@ check('job add --owns records what the job owns', r.returncode == 0 and set(json
 check('job_owns() lists it for hygiene', P.job_owns() >= {'server:8952', 'halo:qwen4-omp2'}, P.job_owns())
 check('--owns refuses a value with no kind', run('job', 'add', 'x', 'y', '--owns', 'nokind').returncode != 0)
 
+# A LOG THAT IS A SESSION'S TASK OUTPUT does not claim the session's whole tasks folder (one fresh wait was named under eight finished steps)
+td = os.path.join(tmp, 'claude-x', 'tasks'); os.makedirs(td)
+own = os.path.join(td, 'bown12345.output'); other = os.path.join(td, 'bother678.output')
+stt = {'id': 'T1', 'status': 'done', 'log': own}
+snap = [(901, 60, f"until [ -s {other} ]; do sleep 15; done", '/'), (902, 60, f"until grep -q DONE {own}; do sleep 15; done", '/')]
+got = [pid for pid, _, _ in P.wait_loops(stt, snap)]
+check('a wait on another task output in the same tasks folder is not this step\'s', 901 not in got, got)
+check('a wait on the step\'s own task output still is', 902 in got, got)
+
 print(f'{n - fail} of {n} passed' if not fail else f'{fail} of {n} FAILED')
 sys.exit(1 if fail else 0)

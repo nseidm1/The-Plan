@@ -792,7 +792,11 @@ def step_keys(st):
     def ab(x): return x if os.path.isabs(x) else os.path.join(ROOT, x)
     if st.get('log'):
         ks.add(ab(st['log'])); d = os.path.dirname(ab(st['log']))
-        if d not in ('/', ROOT, WB, os.path.join(ROOT, '.worktrees')): ks.add(d.rstrip('/') + '/')
+        # (NOT A SHARED FOLDER (2026-12-19): a log that is a Claude session's task output (<session>/tasks/<id>.output) sits in the folder
+        #  that holds every background command of that session, so its folder named each live agent's wait as this step's: one fresh
+        #  wait was reported under eight finished steps of two other plans. Such a step is known by its own file only)
+        shared = os.path.basename(d) == 'tasks' and st['log'].endswith('.output')
+        if d not in ('/', ROOT, WB, os.path.join(ROOT, '.worktrees')) and not shared: ks.add(d.rstrip('/') + '/')
     if st.get('brief'):
         ks.add(ab(st['brief']))
         try: ks.update(re.findall(r'Your worktree: (\S+?)(?: \(|\. )', open(st['brief']).read()))
