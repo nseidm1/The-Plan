@@ -83,6 +83,18 @@ if r.returncode == 0:
 else:
     print('note: the harness plan cannot be made running (plan-check refuses); (f) is covered by the direct checks below')
 
+# (l) set running on a coder step with the route not ready warns too (the loop starting it), once; a person-only step does not
+r = P('state', 'demo', 'running') if r.returncode == 0 else r
+r = P('watch', 'demo', 'C1', 'nothing-matches-this', '--later', '1', '--log', os.path.join(tmp, 'c1.log'))
+r = P('set', 'demo', 'C1', 'running')
+check('(l) set running on an open coder step, route not ready: exit 0, exactly one WARNING line naming the step',
+      r.returncode == 0 and len([x for x in r.stderr.splitlines() if x.startswith('WARNING: ROUTE NOT READY') and 'step C1' in x]) == 1)
+r = P('set', 'demo', 'C1', 'running', server=UP)
+check('(m) set running with the route ready: no WARNING', r.returncode == 0 and 'WARNING' not in r.stderr)
+P('add', 'demo', 'P2', 'step p', '--needs', 'person'); P('watch', 'demo', 'P2', 'nothing-matches-this', '--later', '1', '--log', os.path.join(tmp, 'p2.log'))
+r = P('set', 'demo', 'P2', 'running')
+check('(n) set running on a person-only step: no WARNING', r.returncode == 0 and 'WARNING' not in r.stderr)
+
 # direct-function checks of warn_plan_route
 spec = importlib.util.spec_from_file_location('plans_mod', os.path.join(T, 'bin', 'plans.py'))
 m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)

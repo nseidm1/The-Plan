@@ -1471,6 +1471,12 @@ def main(a):
     else: die(__doc__.split('\n\n')[-1])
     save(L)
     if warn: warn_plan_route(L)
+    # (THE LOOP STARTS A CODER STEP (2026-12-19): set running, watch and agent are how a step starts; the same warning as at show, once)
+    elif cmd in ('set', 'watch', 'agent') and len(a) > 1 and (cmd != 'set' or (len(a) > 2 and a[2] == 'running')):
+        st_ = next((x for x in L.get('steps') or [] if x['id'].lower() == a[1].lower()), None)
+        if st_ and st_.get('status') == 'running' and 'coder' in (st_.get('needs') or []):
+            w = route_warning()
+            if w: print('WARNING: ' + w + f' (step {st_["id"]} runs on the local coder; open the route before it works)', file=sys.stderr)
 
 
 if __name__ == '__main__':
