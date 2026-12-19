@@ -3,6 +3,7 @@
 
   route.py --repo <git repo> [--base <rev>] --prompt-file <f> --check '<shell cmd>' [--thinking low|high] [--wall 5400] [--out <dir>]
   route.py --folder <dir> --prompt-file <f> --check '<shell cmd>' ...          (read-only work, e.g. log reading: copied, no context files)
+  route.py --check-only    (no task needed: run only the readiness checks, print one line, exit 0 ready / 2 not ready; no lock, no worktree, no writes)
 
 Config B (LOCB, 2026-12-17): llama-server :8980 at -c 65536 -np 1 --cache-ram 2048; omp contextWindow 57344, maxTokens 16384
 (.workbench/scratch/loca/omp/home/.omp/agent/models.yml); omp sandboxed to loopback by scratch/loca/net-local.sb; one run at a time.
@@ -31,11 +32,12 @@ L = os.path.abspath(os.environ.get('ROUTE_LOCA') or os.path.join(WB, 'scratch', 
 SERVER = os.environ.get('ROUTE_SERVER') or 'http://127.0.0.1:8980'
 
 ap = argparse.ArgumentParser()
-g = ap.add_mutually_exclusive_group(required=True)
+g = ap.add_mutually_exclusive_group()
 g.add_argument('--repo'); g.add_argument('--folder')
 ap.add_argument('--base', default='HEAD')
-ap.add_argument('--prompt-file', required=True)
-ap.add_argument('--check', required=True)
+ap.add_argument('--prompt-file')
+ap.add_argument('--check')
+ap.add_argument('--check-only', action='store_true')
 ap.add_argument('--thinking', choices=['low', 'high'], default=None)
 ap.add_argument('--wall', type=int, default=90 * 60)
 ap.add_argument('--turns', type=int, default=160)
@@ -44,6 +46,22 @@ a = ap.parse_args()
 
 def done(code, **r):
     print(json.dumps(r)); sys.exit(code)
+
+if not a.check_only:   # the task arguments are required for a real run, not for --check-only
+    if not (a.repo or a.folder): ap.error('one of the arguments --repo --folder is required')
+    if not a.prompt_file: ap.error('the following arguments are required: --prompt-file')
+    if not a.check: ap.error('the following arguments are required: --check')
+
+if a.check_only:   # readiness only: no lock, no worktree, no writes; one line on stdout, exit 0 ready / 2 not ready
+    if not os.path.isfile(f'{L}/omp.sh'):
+        print(f'ROUTE NOT READY: the local model setup is missing: {L}/omp.sh (ROUTE_LOCA / PLANS_DIR name where it lives)'); sys.exit(2)
+    try: urllib.request.urlopen(SERVER + '/health', timeout=5).read()
+    except Exception as e:
+        print(f'ROUTE NOT READY: the coding server {SERVER} does not answer ({" ".join(str(e).split())[:120]}): open the tunnel first: ssh -fN -L 127.0.0.1:8980:127.0.0.1:8992 192.168.50.2'); sys.exit(2)
+    mem = subprocess.run(['python3', f'{WB}/halo/halo.py', 'mac', '4'], capture_output=True, text=True)
+    if mem.returncode != 0:
+        print('ROUTE NOT READY: memory: ' + (mem.stdout + mem.stderr).strip().splitlines()[-1][:200]); sys.exit(2)
+    print(f'ROUTE READY: route.sh starts and the coding server {SERVER} answers'); sys.exit(0)
 
 # gates: server, memory, one run at a time
 try: urllib.request.urlopen(SERVER + '/health', timeout=5).read()

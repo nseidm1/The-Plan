@@ -4,7 +4,7 @@ endpoint, a fake halo.py (memory gate), a fake omp.sh that writes a file into th
 It proves the tool finds the workbench's local-model setup from where it now lives (PLANS_DIR / ROUTE_LOCA), passes and fails on its
 check, reports not-run (exit 2) with the server down, and that bin/route.sh and the old .workbench/scratch/loca/route.sh style
 wrapper reach it. python3 test/route_run_test.py (exit 0: all pass)"""
-import json, os, subprocess, sys, tempfile, threading, http.server
+import json, os, shutil, subprocess, sys, tempfile, threading, http.server
 
 T = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 fails = 0
@@ -51,6 +51,33 @@ rc, j = route('test -f nothere.txt')
 check('a failing check gives exit 1 and verdict fail', rc == 1 and j.get('verdict') == 'fail')
 rc, j = route('true', e=dict(env, ROUTE_SERVER='http://127.0.0.1:1'))
 check('a server that is down is not-run (exit 2)', rc == 2 and j.get('verdict') == 'not-run')
+co = [sys.executable, os.path.join(T, 'bin', 'route.py'), '--check-only']
+r = subprocess.run(co, env=env, capture_output=True, text=True, timeout=30)
+check('--check-only with the server up: exit 0, one line ROUTE READY: with the server URL', r.returncode == 0 and len(r.stdout.strip().splitlines()) == 1 and r.stdout.startswith('ROUTE READY:') and UP in r.stdout)
+r = subprocess.run(co, env=dict(env, ROUTE_SERVER='http://127.0.0.1:1'), capture_output=True, text=True, timeout=30)
+line = r.stdout.strip()
+check('--check-only with the server down: exit 2, says the coding server does not answer and how to open the tunnel', r.returncode == 2 and line.startswith('ROUTE NOT READY: the coding server') and 'does not answer' in line and 'ssh -fN -L' in line)
+omp = os.path.join(loca, 'omp.sh'); os.rename(omp, omp + '.away')
+r = subprocess.run(co, env=env, capture_output=True, text=True, timeout=30)
+os.rename(omp + '.away', omp)
+check('--check-only with omp.sh missing: exit 2, says the local model setup is missing', r.returncode == 2 and 'the local model setup is missing' in r.stdout)
+r = subprocess.run(['bash', os.path.join(T, 'bin', 'route.sh'), '--check-only'], env=env, capture_output=True, text=True, timeout=30)
+check('bin/route.sh --check-only reaches it (exit 0 when up)', r.returncode == 0 and r.stdout.startswith('ROUTE READY:'))
+r = subprocess.run([sys.executable, os.path.join(T, 'bin', 'route.py'), '--repo', repo, '--check', 'true'], env=env, capture_output=True, text=True, timeout=30)
+check('a normal run with no --check-only and no --prompt-file still exits non-zero', r.returncode != 0)
+tmp2 = tempfile.mkdtemp(prefix='route-queue-test-')
+wb2 = os.path.join(tmp2, '.workbench'); q2 = os.path.join(wb2, 'scratch', 'coder', 'STEP1')
+os.makedirs(os.path.join(wb2, 'scratch', 'loca')); os.makedirs(os.path.join(wb2, 'halo')); os.makedirs(q2)
+shutil.copy(os.path.join(loca, 'omp.sh'), os.path.join(wb2, 'scratch', 'loca', 'omp.sh'))
+shutil.copy(os.path.join(wb, 'halo', 'halo.py'), os.path.join(wb2, 'halo', 'halo.py'))
+open(os.path.join(q2, 'spec.txt'), 'w').write('make made.txt')
+open(os.path.join(q2, 'repo'), 'w').write(repo)
+open(os.path.join(q2, 'check'), 'w').write('true')
+ql = os.path.join(wb2, 'scratch', 'coder', 'queue.log')
+r = subprocess.run(['bash', os.path.join(T, 'bin', 'coder-queue.sh')], env=dict(env, PLANS_DIR=wb2, ROUTE_SERVER='http://127.0.0.1:1'), capture_output=True, text=True, timeout=60)
+check('coder-queue stops before starting a step when the route is not ready (exit 0, line echoed, no result.json, logged)', r.returncode == 0 and 'ROUTE NOT READY' in r.stdout and not os.path.exists(os.path.join(q2, 'result.json')) and 'route not ready, nothing started' in open(ql).read())
+r = subprocess.run(['bash', os.path.join(T, 'bin', 'coder-queue.sh')], env=dict(env, PLANS_DIR=wb2), capture_output=True, text=True, timeout=120)
+check('coder-queue runs the step when the route is ready (result.json made, end STEP1 logged)', r.returncode == 0 and os.path.exists(os.path.join(q2, 'result.json')) and 'end STEP1' in open(ql).read())
 rc, j = route('test -f made.txt', cmd=['bash', os.path.join(T, 'bin', 'route.sh'), '--repo', repo, '--prompt-file', prompt, '--check', 'test -f made.txt', '--out', os.path.join(tmp, 'out2')])
 check('bin/route.sh reaches it', rc == 0 and j.get('verdict') == 'pass')
 check('the worktree it cut is gone', subprocess.run(['git', '-C', repo, 'worktree', 'list'], capture_output=True, text=True).stdout.count('\n') == 1)

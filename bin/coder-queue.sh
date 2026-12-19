@@ -29,6 +29,8 @@ while true; do
     [ -f "$d/spec.txt" ] && [ -f "$d/repo" ] && [ -f "$d/check" ] && [ ! -e "$d/result.json" ] && [ ! -e "$d/RUNNING" ] && { next="$d"; break; }
   done
   [ -n "$next" ] || { log "queue empty"; break; }
+  chk="$(bash "$SELF/route.sh" --check-only 2>&1)"; rc=$?
+  if [ $rc -ne 0 ]; then line="$(printf '%s\n' "$chk" | head -1)"; log "route not ready, nothing started: $line"; echo "$line"; break; fi
   id="$(basename "$next")"; touch "$next/RUNNING"; log "start $id"
   bash "$SELF/route.sh" --repo "$(cat "$next/repo")" --prompt-file "$next/spec.txt" --check "$(cat "$next/check")" --thinking low \
     --out "$next/result.json" > "$next/route.log" 2>&1
