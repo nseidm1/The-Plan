@@ -43,7 +43,7 @@ The Plan is a Claude Code plugin. Install it once and its hooks come with it, wi
 ```
 
 It adds the turn-end Stop hook, the main-checkout edit guard, three skills (plans, worktrees, the local coder) and three
-commands (`/plan-status`, `/plan-hygiene`, `/coder`). In a project with no plans folder (`.workbench/plans/`) its hooks do
+commands (`/plan-status`, `/plan-hygiene`, `/coder-queue`). In a project with no plans folder (`.workbench/plans/`) its hooks do
 nothing, so it is safe to leave on everywhere; where the plans folder holds its own `turn-end.py` (a link to a checkout of this
 repository), that one runs, so the repository stays the source.
 
