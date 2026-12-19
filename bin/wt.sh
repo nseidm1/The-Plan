@@ -195,10 +195,18 @@ case "$what" in
     # workbench/public_text.py reads the composed message and the landing is refused, nothing merged, when it is not fit
     # for a public repository: a private plan or step id, a path on one machine, a WIP/Merge/Plans: title.)
     title="${4:-}"
-    # (no title given: the branch's newest subject, as the training lander (tool/training/branch.py) writes it, a plain line
-    # such as "The model is b"; found 2026-12-11 when branch_test.py failed 8 checks on the title rule. WIP/Merge/Plans: still refused)
-    [ -n "$title" ] || title="$(git -C "$MAIN" log -1 --format=%s "$br")"
-    [ -n "$title" ] || { put_back; echo "Refusing: a landing needs its public title: wt.sh land <Repo> <name> \"<title>\" [<body file>]" >&2; exit 1; }
+    # (2026-12-19: a branch whose only message was the one word 'rename' landed with the title 'rename'. A title argument that
+    # was GIVEN but is blank is refused; with none given, the branch's newest subject - as the training lander (tool/training/
+    # branch.py) writes it, a plain line such as "The model is b" - is used only when it has at least two words, else refused.
+    # WIP/Merge/Plans: still refused)
+    if [ "$#" -ge 4 ]; then
+      case "$title" in *[![:space:]]*) ;; *) put_back; echo "Refusing: the landing's title is empty: wt.sh land <Repo> <name> \"<title>\" [<body file>]" >&2; exit 1;; esac
+    else
+      title="$(git -C "$MAIN" log -1 --format=%s "$br")"
+      if [ "$(printf '%s' "$title" | wc -w)" -lt 2 ]; then
+        put_back; echo "Refusing: the branch's newest message \"$title\" is not a title: give one: wt.sh land <Repo> <name> \"<title>\" [<body file>]" >&2; exit 1
+      fi
+    fi
     case "$title" in WIP*|Merge*|Plans:*) put_back; echo "Refusing: \"$title\" is not a public title (no WIP, Merge or Plans:)" >&2; exit 1;; esac
     msg="$(mktemp)"
     { echo "$title"; echo

@@ -5,6 +5,8 @@
 # its project file: tested here with a fake one that records its arguments.)
 #   bash test/wt_test.sh   (exit 0: all pass)
 set -uo pipefail
+# (a landing runs this suite with WT_LAND_NOW=1 in its environment; the queued-landing checks below need it unset, 2026-12-19)
+unset WT_LAND_NOW
 BIN="$(cd "$(dirname "$0")/../bin" && pwd)"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t GIT_CONFIG_GLOBAL=/dev/null
@@ -125,6 +127,29 @@ printf 'x\n' > "$W/twin/msg.txt"
 wt land Repo twin "A title with a twin" > "$T/twin" 2>&1; code=$?
 check 'a sibling repo'"'"'s worktree of the same name survives the landing' '[ $code = 0 ] && [ -d "$W/twin/Other" ] && [ ! -e "$W/twin/Repo" ]'
 check 'and the folder is kept while it is there' '[ -d "$W/twin" ]'
+
+# (A ONE-WORD BRANCH MESSAGE IS NOT A TITLE, 2026-12-19: a branch whose only message was 'rename' landed with the title
+# 'rename'. A blank title argument is refused; with no argument, the branch's newest subject lands only when it has at
+# least two words.)
+before="$(git -C "$P/Repo" log -1 --format=%s)"
+wt new Repo oneword > /dev/null 2>&1
+echo change > "$W/oneword/Repo/f.txt"
+git -C "$W/oneword/Repo" add -A; git -C "$W/oneword/Repo" commit -qm "rename"
+wt land Repo oneword > "$T/oneword" 2>&1; code=$?
+check 'a one-word branch message is refused as a title, the branch stays' \
+  '[ $code = 1 ] && grep -q "not a title" "$T/oneword" && [ -d "$W/oneword/Repo" ] && [ "$(git -C "$P/Repo" log -1 --format=%s)" = "$before" ]'
+wt new Repo twowords > /dev/null 2>&1
+echo change > "$W/twowords/Repo/f.txt"
+git -C "$W/twowords/Repo" add -A; git -C "$W/twowords/Repo" commit -qm "Rename the thing"
+wt land Repo twowords > "$T/twowords" 2>&1; code=$?
+check 'a two-word branch message lands as the title' '[ $code = 0 ] && [ "$(git -C "$P/Repo" log -1 --format=%s)" = "Rename the thing" ]'
+before="$(git -C "$P/Repo" log -1 --format=%s)"
+wt new Repo emptytitle > /dev/null 2>&1
+echo change > "$W/emptytitle/Repo/e.txt"
+git -C "$W/emptytitle/Repo" add -A; git -C "$W/emptytitle/Repo" commit -qm "The change"
+wt land Repo emptytitle "" > "$T/emptytitle" 2>&1; code=$?
+check 'an empty title argument is refused, nothing lands' \
+  '[ $code = 1 ] && grep -q "title is empty" "$T/emptytitle" && [ "$(git -C "$P/Repo" log -1 --format=%s)" = "$before" ]'
 
 [ "$fails" = 0 ] && echo "all passed" || echo "$fails failed"
 exit $((fails > 0))
