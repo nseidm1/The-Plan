@@ -22,6 +22,17 @@ fails=0
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails + 1)); fi; }
 W="$P/.worktrees"
 
+# (A CMAKE BUILD DIR is never copied into a new worktree, whichever folder its cache names: a copy fails to build. 2026-12-19)
+mkdir -p "$P/.workbench/commits/Repo" "$P/Repo/bstale" "$P/Repo/bgood"
+printf 'CMAKE_HOME_DIRECTORY:INTERNAL=%s\n' "$P/.worktrees/other/Repo" > "$P/Repo/bstale/CMakeCache.txt"
+printf 'CMAKE_HOME_DIRECTORY:INTERNAL=%s\n' "$P/Repo" > "$P/Repo/bgood/CMakeCache.txt"
+printf 'copy bstale\ncopy bgood\n' > "$P/.workbench/commits/Repo/LINKS.txt"
+wt new Repo cmk > "$T/cmk" 2>&1
+check 'a CMake build dir whose cache names another source dir is not copied, and it says so' \
+  '[ ! -e "$W/cmk/Repo/bstale" ] && grep -q "skipped bstale" "$T/cmk"'
+check 'nor one whose cache names this repo (a copy would point at main)' '[ ! -e "$W/cmk/Repo/bgood" ] && grep -q "skipped bgood" "$T/cmk"'
+git -C "$P/Repo" worktree remove --force "$W/cmk/Repo"; git -C "$P/Repo" branch -q -D work/cmk; rm -rf "$W/cmk" "$P/.workbench/commits" "$P/Repo/bstale" "$P/Repo/bgood"
+
 wt scratch Repo base1 > "$T/out" 2>&1
 check 'scratch makes a worktree on work/base1 and records it as scratch' \
   '[ -d "$W/base1/Repo" ] && [ -f "$W/base1/.scratch-Repo" ] && grep -q SCRATCH "$T/out" && [ "$(git -C "$W/base1/Repo" symbolic-ref --short HEAD)" = work/base1 ]'

@@ -80,6 +80,14 @@ case "$what" in
         [ -z "$p" ] || [ "${p#\#}" != "$p" ] && continue
         mode=link; case "$p" in "copy "*) mode=copy; p="${p#copy }";; esac
         [ -e "$MAIN/$p" ] || continue
+        # (A CMAKE BUILD DIR IS NEVER COPIED: its cache names the folder it was made in, so a copy anywhere else fails. Main's
+        # native/build-host once held a cache made in a sibling worktree, and every native host test failed "rebuilding build.ninja"
+        # on landing; a cache made in main fails the same way once copied ("build.ninja still dirty after 100 tries", measured).
+        # The worktree makes its own. 2026-12-19)
+        if [ "$mode" = copy ] && [ -f "$MAIN/$p/CMakeCache.txt" ]; then
+          echo "skipped $p: a CMake build dir is made fresh in the worktree (its cache names $(sed -n 's/^CMAKE_CACHEFILE_DIR:INTERNAL=//p' "$MAIN/$p/CMakeCache.txt" | head -1))" >&2
+          continue
+        fi
         mkdir -p "$dir/$(dirname "$p")"
         rm -rf "${dir:?}/${p:?}"
         if [ "$mode" = copy ]; then cp -cR "$MAIN/$p" "$dir/$p" 2> /dev/null || cp -R "$MAIN/$p" "$dir/$p"; c=$((c + 1))
