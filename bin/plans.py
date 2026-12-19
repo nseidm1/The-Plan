@@ -113,6 +113,9 @@ A ledger: {"plan": "speed", "file": "PLAN-speed.md", "state": "running", "next":
                                                     names (RESOURCES). turn-end.py's idle check: EVERY pending or not-running
                                                     step whose needs are free blocks a turn end; each free resource goes to one
                                                     plan, by the project's PRIORITY; a waiting step is checked by its "waits"
+  python3 plans.py round <name> <id> [off]           a step that is a ROUND (a recording or training round) holds its machine
+                                                    (ROUND_MACHINES) alone while it runs: no OTHER step holding the same machine
+                                                    is set running until it ends; "off" clears it
   python3 plans.py paths <name> <id> <path>[,<path>...] | none   what a step MADE on disk, a path under the root (".workbench/x"),
                                                     or with the project's prefix (PATH_PREFIX) elsewhere. --add appends
   python3 plans.py wake [--max <min>]               THE LOOP'S WAKE: run with Bash run_in_background, it returns when the work
@@ -148,6 +151,7 @@ _pj = lambda name, default=None: projectfile.get(PROJECT, name, default)
 PLAN_STATES = ('draft', 'confirmed', 'running', 'paused', 'done', 'shelved')
 STEP_STATUSES = ('pending', 'running', 'waiting', 'blocked', 'done', 'dropped')
 RESOURCES = tuple(_pj('RESOURCES') or ('person',))   # (what a step can need or wait on; the person always)
+ROUND_MACHINES = tuple(_pj('ROUND_MACHINES') or ())   # (machines a step marked as a round holds alone while it runs)
 SKIP = {'PLAN.md', 'PLAN-TEMPLATE.md'}
 
 
@@ -645,6 +649,20 @@ def idle_waits(Ls, live=None):
     return [(n, st, m) for m, u in use.items() if not u['running'] for n, st in u['waits']]
 
 
+def round_blocker(Ls, plan, st, live=None):
+    """A ROUND HOLDS ITS MACHINE ALONE: None, or one line, when st holds a machine of ROUND_MACHINES that some OTHER step of an
+    active ledger already runs there as a round (status running, "round" true, live when live is given)"""
+    for m in ROUND_MACHINES:
+        if not step_holds(st, m): continue
+        for L in Ls:
+            for o in L.get('steps') or []:
+                if o.get('status') == 'running' and o.get('round') and (live is None or live(o)) \
+                        and not (L['plan'] == plan and o['id'] == st['id']) and step_holds(o, m):
+                    return (f"{st['id']} holds {m} and {L['plan']} {o['id']} is a round running there: a round holds the machine alone. "
+                            f"Make it wait (plans.py wait {plan} {st['id']} {m} \"<why>\") or pause it")
+    return None
+
+
 def idle_wait_text(n, st, m):
     lab = (_pj('LABELS') or {}).get(m, 'the ' + m)
     return (f"{n} {st['id']} waits on {lab}, but nothing is running there: set it pending (plans.py set {n} {st['id']} pending) and start it, "
@@ -657,7 +675,11 @@ def use_lines(Ls, live=None):
     for m, u in machine_use(Ls, live).items():
         lab = (_pj('LABELS') or {}).get(m, 'the ' + m)
         w = ', '.join(f"{n} {st['id']}" for n, st in u['waits'])
+        alone = m in ROUND_MACHINES and u['running'] and any(
+            o.get('round') and o.get('status') == 'running' and (live is None or live(o)) and step_holds(o, m)
+            for L in Ls for o in L.get('steps') or [])
         out.append(f"{lab}: " + (f"runs {', '.join(u['running'])}" if u['running'] else 'nothing runs')
+                   + (' (a round: holds it alone)' if alone else '')
                    + (f"; waiting on it: {w}" + ('' if u['running'] else ' (WAITS ON NOTHING)') if w else ''))
     return out
 
@@ -990,6 +1012,9 @@ def launched(L, s):
     if _pj('GUARD_RESOURCE') in (s.get('needs') or []) or not s.get('needs'):
         g = guard()
         if g: print(f'{s["id"]} launched but not set running: {g}', file=sys.stderr); return
+    import subprocess
+    w = round_blocker(all_ledgers(), L['plan'], s, watch_live(subprocess.run(['ps', '-axo', 'command='], capture_output=True, text=True).stdout))
+    if w: print(f'{s["id"]} launched but not set running: {w}', file=sys.stderr); return
     now = time.time(); s['status'] = 'running'; s['at'] = now; s.pop('waits', None)
     L.setdefault('log', []).append({'t': time.strftime('%H:%M'), 'at': now, 'text': f"{s['id']} running: agent {s['agent_id']}"})
     print(f'{s["id"]} running (agent {s["agent_id"]}); rewrite the Next line: plans.py next {L["plan"]} "<who runs where, what is next>"')
@@ -1275,6 +1300,10 @@ def main(a):
             wl = wait_loops(s)
             if wl: die(f'{s["id"]} is not set {a[2]}: wait loops of its agent are still alive: {wait_loop_text(wl)}. Stop them (kill <pid>), or '
                        f'plans.py release {L["plan"]} {s["id"]} pid:<n> "<why it stays>"')
+        if a[2] == 'running':
+            import subprocess
+            w = round_blocker(all_ledgers(), L['plan'], s, watch_live(subprocess.run(['ps', '-axo', 'command='], capture_output=True, text=True).stdout))
+            if w: die(w)
         if a[2] == 'running' and (_pj('GUARD_RESOURCE') in (s.get('needs') or []) or not s.get('needs')):
             g = guard()
             if g: die(_pj('GUARD_REFUSAL', '{sid} is not set running: {g}').format(sid=s['id'], g=g, plan=L['plan']))
@@ -1436,6 +1465,15 @@ def main(a):
         s = step(L, a[1]); s['owns'] = [x for x in s.get('owns') or [] if x != a[2]]
         if a[2].startswith('pid:'): s['released'] = sorted(set((s.get('released') or []) + [a[2]]))
         L.setdefault('log', []).append({'t': time.strftime('%H:%M'), 'at': time.time(), 'text': f"{s['id']} released {a[2]}: {a[3]}"})
+    elif cmd == 'round':
+        s = step(L, a[1])
+        if len(a) > 2 and a[2] == 'off':
+            s.pop('round', None)
+            L.setdefault('log', []).append({'t': time.strftime('%H:%M'), 'at': time.time(), 'text': f"{s['id']} is no longer a round"})
+        else:
+            s['round'] = True
+            ms = ', '.join(m for m in ROUND_MACHINES if step_holds(s, m)) or 'no machine'
+            L.setdefault('log', []).append({'t': time.strftime('%H:%M'), 'at': time.time(), 'text': f"{s['id']} is a round: it holds {ms} alone while it runs"})
     elif cmd == 'needs':
         r = [x for x in a[2].split(',') if x]
         if not r or any(x not in RESOURCES for x in r): die('needs is one or more of ' + ', '.join(RESOURCES))
