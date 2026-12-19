@@ -9,7 +9,7 @@ for f in bin/*.py; do python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).re
 for f in bin/*.sh test/*.sh .githooks/*; do bash -n "$f" || { echo "== $f does not parse"; rc=1; }; done
 npx --yes prettier@3.10.2 --check . > "$pf" 2>&1 && echo "prettier: clean" || { echo "== prettier"; cat "$pf"; rc=1; }
 rm -f "$pf"
-for t in test/smoke_test.sh test/project_test.sh test/hygiene_test.sh test/leftovers_test.sh test/inuse_test.sh test/wt_test.sh test/guard_test.sh test/serve_test.sh test/waits_test.sh test/route_test.sh; do
+for t in test/smoke_test.sh test/project_test.sh test/hygiene_test.sh test/leftovers_test.sh test/inuse_test.sh test/wt_test.sh test/guard_test.sh test/plugin_test.sh test/serve_test.sh test/waits_test.sh test/route_test.sh; do
   out="$(env -u PLANS_DIR bash "$t" 2>&1)" && echo "$t: $(printf '%s' "$out" | tail -1)" || { echo "== $t FAILED"; printf '%s\n' "$out" | grep -v '^ok ' ; rc=1; }
 done
 for t in test/*_test.py; do

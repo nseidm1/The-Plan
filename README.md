@@ -34,6 +34,19 @@ Steps are grouped by stage, each with its status, a note, and the commit that fi
 
 Finished plans fold into one row each, with how they ended. A plan whose steps are all done says so and waits to be closed.
 
+## Install it in Claude Code
+
+The Plan is a Claude Code plugin. Install it once and its hooks come with it, with no settings to wire:
+
+```
+/plugin install the-plan --marketplace nseidm1/The-Plan
+```
+
+It adds the turn-end Stop hook, the main-checkout edit guard, three skills (plans, worktrees, the local coder) and three
+commands (`/plan-status`, `/plan-hygiene`, `/coder`). In a project with no plans folder (`.workbench/plans/`) its hooks do
+nothing, so it is safe to leave on everywhere; where the plans folder holds its own `turn-end.py` (a link to a checkout of this
+repository), that one runs, so the repository stays the source.
+
 ## Try it
 
 ```bash

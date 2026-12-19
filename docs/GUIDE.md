@@ -132,6 +132,12 @@ Withdraw a rule with `unrule <name> <n>` when the console withdraws it; `rules <
 
 ## Wiring the Stop hook
 
+The plugin wires it (`/plugin install the-plan --marketplace nseidm1/The-Plan`, or `claude --plugin-dir The-Plan` for one
+session): its `hooks/hooks.json` runs `bin/plugin-hook.sh stop` at every turn's end and `bin/plugin-hook.sh edit` before an Edit or
+Write. Wire it by hand only where the plugin is not installed, as below; never both, or each check runs twice.
+
+### By hand
+
 Add a Stop hook to your project's `.claude/settings.json` (a copy is in
 [../examples/claude-settings.json](../examples/claude-settings.json)):
 

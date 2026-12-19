@@ -1,0 +1,14 @@
+{
+  "name": "the-plan",
+  "owner": {
+    "name": "The Plan"
+  },
+  "plugins": [
+    {
+      "name": "the-plan",
+      "source": "./",
+      "description": "Plan ledgers, the turn-end Stop hook, worktree landing, the main-checkout guard and the local coder."
+    }
+  ],
+  "description": "The Plan as a Claude Code plugin"
+}
