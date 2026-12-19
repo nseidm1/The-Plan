@@ -32,10 +32,14 @@ def load(wb):
     p = path(wb)
     if not p or not os.path.isfile(p): return None
     if p in _cache: return _cache[p]
+    # (COMPILED FROM ITS SOURCE EVERY TIME, never a __pycache__ copy: the cache is trusted by the file's mtime in whole seconds and
+    #  its size, so a project file rewritten within the same second at the same size ran the old one; CI caught it, CAPACITY 1 read
+    #  after it was set to 2, where a Mac with PYTHONDONTWRITEBYTECODE never wrote a cache to go stale)
     spec = importlib.util.spec_from_file_location('plan_project', p)
     m = importlib.util.module_from_spec(spec)
     sys.modules['plan_project'] = m
-    spec.loader.exec_module(m)
+    with open(p, encoding='utf-8') as fh: src = fh.read()
+    exec(compile(src, p, 'exec'), m.__dict__)
     _cache[p] = m
     return m
 
