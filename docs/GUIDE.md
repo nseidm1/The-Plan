@@ -29,7 +29,10 @@ Everything needed to install, wire and run The Plan. The [README](../README.md) 
 The **Stop hook** (`bin/turn-end.py`) runs at the end of every agent turn. It reads the plans against the machine and holds
 the turn, with the reasons, while the plans say something untrue: a step that changed with no status entry, a running step
 whose process is gone, a stalled log, a step blocked on the console that was never asked, idle work that could run, steps
-running with no wake armed. It never holds a turn twice for nothing new.
+running with no wake armed. It holds a turn only for something new since its last hold in that session; the same problems
+again end the turn with one line (`unchanged since the last hold: N item(s): ...`). It never holds the turn that queued a
+context reset (the context-reset plugin's `reset`), so the two plugins work together: a hold would delay the clear and suppress
+that plugin's advice, which steps aside when another Stop hook blocked. On an empty plans folder it prints nothing.
 
 ## Quick start
 

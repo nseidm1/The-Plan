@@ -1,6 +1,6 @@
 #!/bin/bash
 # plugin_test.sh - THE PLUGIN: its manifest and hooks validate, and its hook door (bin/plugin-hook.sh) does what hooks.json
-# relies on: the Stop hook does nothing in a project with no plans folder, runs the project's own turn-end.py where the plans
+# relies on: the Stop hook makes a plans folder where a project has none and is silent on it (hold_test.sh has the rest), runs the project's own turn-end.py where the plans
 # folder holds one (else the plugin's), and the edit hook is the main-checkout guard. Nothing outside a temp folder is touched.
 #   bash test/plugin_test.sh   (exit 0: all pass)
 set -uo pipefail
@@ -15,7 +15,7 @@ check 'hooks.json is JSON and names the hook door for Stop and for edits' \
 if command -v claude > /dev/null; then check 'claude plugin validate passes' 'claude plugin validate "$T" > "$tmp/v" 2>&1'; fi
 mkdir -p "$tmp/none"
 out="$(echo '{}' | CLAUDE_PROJECT_DIR="$tmp/none" bash "$H" stop 2>&1)"; code=$?
-check 'stop in a project with no plans folder: nothing, exit 0' '[ $code = 0 ] && [ -z "$out" ]'
+check 'stop in a project with no plans folder: makes one, silent, exit 0' '[ $code = 0 ] && [ -z "$out" ] && [ -d "$tmp/none/.workbench/plans" ]'
 mkdir -p "$tmp/proj/.workbench/plans"; printf 'import os\nprint("PROJECT turn-end", os.environ["PLANS_DIR"])\n' > "$tmp/proj/.workbench/turn-end.py"
 out="$(echo '{}' | CLAUDE_PROJECT_DIR="$tmp/proj" bash "$H" stop 2>&1)"
 check 'stop runs the project'"'"'s own turn-end.py with PLANS_DIR set' '[ "$out" = "PROJECT turn-end $tmp/proj/.workbench" ]'

@@ -19,7 +19,9 @@ matching its watch (plans.py watch). And (4): a turn whose last line asks a ques
 plain text. And (5): a step
 BLOCKED on the person that has not been put to them with AskUserQuestion since it last changed. asked_stamp() reads this
 session's AskUserQuestion calls and stamps a blocked step asked (plans.py asked) when a question names its id ("Speed W1: ...");
-a question asked some other way is stamped by hand. Any of these BLOCKS the turn once, with the reason; never twice in a row (the hook's stop_hook_active: the second
+a question asked some other way is stamped by hand. Any of these BLOCKS the turn once, with the reason, and only when
+something in it is NEW since this session's last hold (else one non-blocking line), never in a turn that queued a context reset
+(reset_turn); never twice in a row (the hook's stop_hook_active: the second
 stop is let through, the problems then in the state line). And (6) IDLE CAPACITY: a
 workable step whose needs are free (plans.py needs: the resources the project file names), every step of every running plan, each free Halo or phone
 handed to one step in PRIORITY order; a running step whose process runs but whose log stopped growing (STALLED); a waiting step
@@ -630,16 +632,75 @@ def ledgers_sig():
     return h.hexdigest()
 
 
+# (HOLD ONLY ON WHAT IS NEW, the person 2026-12-19: a hold every turn re-dumps its reasons into context, and it suppresses the
+#  context-reset plugin's own Stop advice, which steps aside when another Stop hook blocked. The hold file keeps, per session, the
+#  problems last held for, keyed with their numbers blanked so a duration is not news; problems that are all among those end the
+#  turn with one non-blocking line instead. A turn with no problems forgets them, so one that comes back is held again.)
+def hold_key(x):
+    return re.sub(r'\d+(\.\d+)?', '#', x)
+
+
+def _holds():
+    try: d = json.load(open(HOLD))
+    except (OSError, ValueError): return {}
+    return d if isinstance(d, dict) and 'session' not in d else {}   # (the old one-session form is let go)
+
+
+def last_hold(hook):
+    return _holds().get(str(hook.get('session_id')))
+
+
 def progressed(hook):
     """True where this session's turn was held before and the plans moved since: the loop goes on while there is something new"""
-    try: last = json.load(open(HOLD))
-    except (OSError, ValueError): return False
-    return last.get('session') == hook.get('session_id') and last.get('sig') != ledgers_sig()
+    last = last_hold(hook)
+    return bool(last) and last.get('sig') != ledgers_sig()
 
 
-def held(hook):
-    try: json.dump({'session': hook.get('session_id'), 'sig': ledgers_sig(), 'at': time.time()}, open(HOLD, 'w'))
+def held(hook, problems=()):
+    d = _holds()
+    d[str(hook.get('session_id'))] = {'sig': ledgers_sig(), 'at': time.time(), 'keys': sorted({hold_key(x) for x in problems})}
+    try: json.dump(d, open(HOLD, 'w'))
     except OSError: pass
+
+
+def forget_hold(hook):
+    d = _holds()
+    if d.pop(str(hook.get('session_id')), None) is not None:
+        try: json.dump(d, open(HOLD, 'w'))
+        except OSError: pass
+
+
+def unchanged(hook, problems):
+    """the problems are all among the ones this session was last held for: nothing new to hold the turn on"""
+    last = last_hold(hook)
+    return bool(last) and {hold_key(x) for x in problems} <= set(last.get('keys') or [])
+
+
+def reset_turn(hook):
+    """True where THIS turn called the context-reset plugin's reset and it answered "Reset queued": holding it would delay the
+    clear, and the context it would add is about to be dropped (the person, 2026-12-19)"""
+    try: rows = open(hook.get('transcript_path') or '', encoding='utf-8').read().splitlines()[-600:]
+    except OSError: return False
+    results = {}
+    for l in reversed(rows):
+        try: r = json.loads(l)
+        except ValueError: continue
+        content = (r.get('message') or {}).get('content')
+        blocks = [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
+        if r.get('type') == 'user':
+            res = [b for b in blocks if b.get('type') == 'tool_result']
+            if not res:
+                if r.get('isMeta'): continue
+                return False   # (the person's prompt: the turn began here, and it called no reset)
+            for b in res:
+                c = b.get('content')
+                results[b.get('tool_use_id')] = c if isinstance(c, str) else json.dumps(c, ensure_ascii=False)
+        elif r.get('type') == 'assistant':
+            for b in blocks:
+                n = b.get('name') or ''
+                if b.get('type') == 'tool_use' and 'context-reset' in n and n.endswith('reset') and 'Reset queued' in results.get(b.get('id'), ''):
+                    return True
+    return False
 
 
 # (16) THE PROJECT'S GUARD (the person, 2026-12-16, swap safety on the Mac): a guard that refuses holds the turn; and HYGIENE: what
@@ -745,12 +806,20 @@ def main():
         if q: problems.append(f'the turn ends on a question in plain text ("{q[:80]}"): ask it with AskUserQuestion, multiple '
                               'choice, the recommended option first and marked (Recommended)')
         msg = 'STATE: ' + one_line(plan, S, view) + (f' · {cm}' if cm else '')
-        if problems and (not hook.get('stop_hook_active') or progressed(hook)):
-            held(hook)
+        if not problems:
+            forget_hold(hook)
+            if msg.strip() != 'STATE:': print(json.dumps({'systemMessage': msg}))   # (an empty plans folder: silent)
+            return
+        if reset_turn(hook):
+            print(json.dumps({'systemMessage': msg + f' · not held: this turn queued a context reset ({len(problems)} item(s) wait)'}))
+        elif unchanged(hook, problems):
+            ids = ', '.join(dict.fromkeys(x.split(':')[0][:40] for x in problems))
+            print(json.dumps({'systemMessage': msg + f' · unchanged since the last hold: {len(problems)} item(s): {ids}'}))
+        elif not hook.get('stop_hook_active') or progressed(hook):
+            held(hook, problems)
             print(json.dumps({'decision': 'block', 'reason': 'Before this turn ends: ' + ' | '.join(problems), 'systemMessage': msg}))
         else:
-            print(json.dumps({'systemMessage': msg + (' · NOT FIXED: ' + ' | '.join(x[:90] for x in problems) if problems else '')}))
-
+            print(json.dumps({'systemMessage': msg + ' · NOT FIXED: ' + ' | '.join(x[:90] for x in problems)}))
 
 if __name__ == '__main__':
     try: main()

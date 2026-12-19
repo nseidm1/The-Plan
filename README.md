@@ -43,9 +43,14 @@ The Plan is a Claude Code plugin. Install it once and its hooks come with it, wi
 ```
 
 It adds the turn-end Stop hook, the main-checkout edit guard, three skills (plans, worktrees, the local coder) and three
-commands (`/plan-status`, `/plan-hygiene`, `/coder-queue`). In a project with no plans folder (`.workbench/plans/`) its hooks do
-nothing, so it is safe to leave on everywhere; where the plans folder holds its own `turn-end.py` (a link to a checkout of this
-repository), that one runs, so the repository stays the source.
+commands (`/plan-status`, `/plan-hygiene`, `/coder-queue`). The Stop hook is on by default: in a project with no plans folder
+it makes one (`.workbench/plans/`, with a `.gitignore` of `*` in the `.workbench` it makes, so it never shows in a repository's
+status), and while the plans folder is empty it says nothing. Where the plans folder holds its own `turn-end.py` (a link to a
+checkout of this repository), that one runs, so the repository stays the source.
+
+It works beside the context-reset plugin: the Stop hook never holds the turn that queued a reset, and it
+holds a turn only for something new since its last hold (the same problems again end the turn with one line), so the reset
+plugin's own advice, which steps aside when another Stop hook blocks, still gets through.
 
 ## Try it
 
