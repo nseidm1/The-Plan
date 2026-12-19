@@ -155,6 +155,21 @@ def die(msg):
     sys.exit('plans.py: ' + msg)
 
 
+def route_warning():
+    """(THE ROUTE CHECK AT HAND-OFF: bin/route.sh --check-only says in one line whether the local coder's route is ready.
+    None when it is; else the line route.sh printed. It reads no plan and writes nothing.)"""
+    import subprocess
+    try:
+        r = subprocess.run(['bash', os.path.join(REPO, 'route.sh'), '--check-only'], capture_output=True, text=True, timeout=20,
+                           env=dict(os.environ, PLANS_DIR=WB))
+    except Exception as e:
+        why = str(e).strip().splitlines()
+        return 'ROUTE NOT READY: route.sh --check-only could not run: ' + (why[0] if why else type(e).__name__)
+    if r.returncode == 0: return None
+    text = (r.stdout or r.stderr or '').strip()
+    return text.splitlines()[0] if text else 'ROUTE NOT READY: route.sh --check-only gave no line'
+
+
 def nums():
     """{number: plan name} over every ledger that has one"""
     out = {}
@@ -1387,6 +1402,9 @@ def main(a):
         bp = os.path.join(BRIEFS, f"{L['plan']}-{s['id']}.md")
         open(bp, 'w').write(task + '\n' + brief_rules(L['plan'], s['id'], o['log'], o.get('machine', 'mac'), wt))
         s['brief'] = bp; print(bp)
+        if 'coder' in (s.get('needs') or []) or o.get('machine') == 'coder':
+            w = route_warning()
+            if w: print('WARNING: ' + w + ' (the step is still handed to the coder; open the route before it runs)', file=sys.stderr)
     elif cmd == 'agent':
         # (AGENT OWNERSHIP (the person, 2026-12-16): the step records the agent that works it, the moment it is launched. One live
         #  agent per step; one agent may work several steps. plans.py agent-ended closes the record when its report arrives)
@@ -1412,6 +1430,9 @@ def main(a):
         r = [x for x in a[2].split(',') if x]
         if not r or any(x not in RESOURCES for x in r): die('needs is one or more of ' + ', '.join(RESOURCES))
         step(L, a[1])['needs'] = r
+        if 'coder' in r:
+            w = route_warning()
+            if w: print('WARNING: ' + w + ' (the step is still handed to the coder; open the route before it runs)', file=sys.stderr)
     elif cmd == 'paths':
         if a[2] == 'none': s = step(L, a[1]); s['paths'] = []; s['made_nothing'] = True; save(L); return   # (it made nothing on disk: said, so hygiene does not ask)
         ps_ = [x.strip() for x in a[2].split(',') if x.strip()]
