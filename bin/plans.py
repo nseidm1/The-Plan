@@ -474,8 +474,9 @@ def background(ps=None, now=None, procs=None):
                              'machine': st.get('machine') or ','.join(st.get('needs') or []), 'since': st.get('at') or 0,
                              'log': st.get('log', ''), 'live': live})
     for r in agents.values():
-        # (an agent whose every step closed a day ago and that never reported is a lost record, not a running task)
-        if all(s['status'] in ('done', 'dropped') for s in r['steps']) and r['since'] and now - r['since'] > 86400: continue
+        # (THE CARD IS LIVE WORK ONLY (the person, 2026-12-19: "the point of state is live ... what's currently ongoing"): an agent
+        #  whose every step is closed is finished, whether or not its end was recorded; it used to stay a day and the card read 53)
+        if all(s['status'] in ('done', 'dropped') for s in r['steps']): continue
         open_ = [s for s in r['steps'] if s['status'] not in ('done', 'dropped')] or r['steps']
         r['what'] = '; '.join(s['step'] for s in open_)[:400]
         rows.append(r)

@@ -26,6 +26,7 @@ L = {'plan': 'demo', 'num': 7, 'state': 'running', 'steps': [
     {'id': 'A1', 'step': 'measure the thing', 'status': 'running', 'agent_id': 'agentone1', 'agent_at': now - 600, 'log': log, 'needs': ['mac']},
     {'id': 'A2', 'step': 'then fix it', 'status': 'pending', 'agent_id': 'agentone1', 'agent_at': now - 300},
     {'id': 'B1', 'step': 'done long ago', 'status': 'done', 'agent_id': 'oldagent', 'agent_at': now - 3 * 86400},
+    {'id': 'B2', 'step': 'done a minute ago', 'status': 'done', 'agent_id': 'justdone', 'agent_at': now - 600},
     {'id': 'C1', 'step': 'ended agent', 'status': 'running', 'agent_id': 'endedone', 'agent_at': now - 60, 'agent_ended': now - 30},
     {'id': 'W1', 'step': 'a long training run', 'status': 'running', 'watch': r'train\.py --run', 'at': now - 100},
     {'id': 'W2', 'step': 'a dead watch', 'status': 'running', 'watch': r'nothing-like-this', 'at': now - 100},
@@ -48,6 +49,7 @@ check('its machine from needs', a and a['machine'] == 'mac', a)
 check('an agent whose log moved this hour reads live', a and a['live'] is True, a)
 check('an agent-ended step is not listed', 'endedone' not in by, list(by))
 check('a lost agent, all done days ago, is not listed', 'oldagent' not in by, list(by))
+check('an agent whose steps all closed minutes ago is not listed (the card is live work only)', 'justdone' not in by, list(by))
 check('a done plan contributes nothing', 'zzzzzzzz' not in by, list(by))
 check('a watched process, live', by.get('demo:W1', {}).get('live') is True, by.get('demo:W1'))
 check('a dead watch reads not live', by.get('demo:W2', {}).get('live') is False, by.get('demo:W2'))
