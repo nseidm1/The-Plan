@@ -170,6 +170,14 @@ def route_warning():
     return text.splitlines()[0] if text else 'ROUTE NOT READY: route.sh --check-only gave no line'
 
 
+def warn_plan_route(L):
+    """(THE SAME WARNING WHEN A PLAN IS SHOWN OR STARTED, not only at hand-off: a step still open for the local coder and the route
+    is not ready: one line on stderr, at most once per command. Warning only: exit code and stdout are untouched.)"""
+    if any('coder' in (s.get('needs') or []) and s.get('status') not in ('done', 'failed') for s in L.get('steps') or []):
+        w = route_warning()
+        if w: print('WARNING: ' + w + ' (this plan has steps for the local coder; open the route before they run)', file=sys.stderr)
+
+
 def nums():
     """{number: plan name} over every ledger that has one"""
     out = {}
@@ -1199,6 +1207,7 @@ def main(a):
         import subprocess
         for n_, st_, m_ in idle_waits(all_ledgers(), watch_live(subprocess.run(['ps', '-axo', 'command='], capture_output=True, text=True).stdout)):
             if n_ == L['plan']: print('  WAIT ON NOTHING: ' + idle_wait_text(n_, st_, m_))
+        warn_plan_route(L)
         return
     if cmd == 'new':
         o, a = opts(a, {'repos'})
@@ -1230,6 +1239,7 @@ def main(a):
     if '--no-code=1' in a: a.remove('--no-code=1'); o['no-code'] = '1'
     if not a: die(__doc__.split('\n\n')[-1])   # (a command with no plan named: its usage, never a traceback)
     L = load(a[0])
+    warn = cmd == 'state' and len(a) > 1 and a[1] == 'running'   # (a plan started: warn about the coder route after it is saved)
     if cmd == 'add':
         sid, text = a[1], a[2]; status = a[3] if len(a) > 3 else 'pending'
         if status not in STEP_STATUSES: die('status is one of ' + ', '.join(STEP_STATUSES))
@@ -1460,6 +1470,7 @@ def main(a):
     elif cmd == 'next': L['next'] = a[1]; L['next_at'] = time.time()  # (turn-end.py's (7): a Next older than a step change is stale)
     else: die(__doc__.split('\n\n')[-1])
     save(L)
+    if warn: warn_plan_route(L)
 
 
 if __name__ == '__main__':
