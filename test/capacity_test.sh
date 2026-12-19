@@ -14,6 +14,9 @@ hasnot() { local l="$1" pat="$2"; shift 2; n=$((n + 1)); out="$("$@" 2>&1)"
   if printf '%s' "$out" | grep -qE -- "$pat"; then fail=$((fail + 1)); echo "FAIL $l: /$pat/ is there: $(printf '%s' "$out" | grep -E -- "$pat" | head -2 | tr '\n' ' ')"; else echo "ok   $l"; fi; }
 now=$(date +%s); echo started > "$tmp/r1.log"
 (exec -a 'sleep 79' sleep 79) 2> /dev/null & pids="$pids $!"; disown
+# An armed wake, faked as the running step is: without one the Stop check says so first and hides what this test reads (it passed
+# only on a machine whose own wake loop was running; CI has none).
+(exec -a 'python3 plans.py wake' sleep 79) 2> /dev/null & pids="$pids $!"; disown
 sleep 0.3
 proj() { sed "s/^CAPACITY = .*/CAPACITY = $1/" "$T/examples/plan_project.py" > "$PLANS_DIR/plan_project.py"; }
 mk() {   # mk <R1's status>: R1 on this machine (watch: sleep 79, log fresh), P1 and P2 pending on it
