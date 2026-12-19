@@ -100,7 +100,9 @@ A ledger: {"plan": "speed", "file": "PLAN-speed.md", "state": "running", "next":
    the wake fires when it does, e.g. a machine short of memory)
   python3 plans.py wait <name> <id> <on>[,<on>] "<why>"   the step waits, and on what, in a form the Stop hook checks: a
                                                     resource (flagged while it is free), <plan>:<step> (flagged once that step
-                                                    is done or dropped), plan:<plan> (flagged once that plan is done), person
+                                                    is done or dropped), plan:<plan> (flagged once that plan is done),
+                                                    until:<time> (UTC, HH:MM or YYYY-MM-DDTHH:MM: the step is held, nothing else
+                                                    checked, until then; flagged once it has come), person
                                                     (must be asked, AskUserQuestion naming the id, since the step last changed).
                                                     A wait writes its own Status entry; --next "<text>" writes the Next line too
                                                     A MACHINE WAIT COUNTS ONLY WHILE A RUNNING STEP HOLDS THE MACHINE (its machine field, a need of
@@ -209,6 +211,56 @@ def save(L):
     json.dump(L, open(tmp, 'w'), indent=1, ensure_ascii=False)
     os.replace(tmp, p)
     export()
+
+
+# (A WAIT ON A TIME, the person 2026-12-19: steps held until a usage reset at 03:00 UTC had no wait the Stop hook could test - a
+#  wait on their machine was flagged "free now" every turn. until:<time> holds the step until then: before it, nothing else it waits
+#  on is checked and no free machine is handed to it; once it has come, the Stop hook and the wake say its wait is over. The time is
+#  UTC: HH:MM (the next one), or YYYY-MM-DDTHH:MM[Z]; it is stored as until:YYYY-MM-DDTHH:MMZ.)
+def until_norm(x):
+    """'until:<time>' -> 'until:YYYY-MM-DDTHH:MMZ', or None where x is not a time wait it can read"""
+    from datetime import datetime, timedelta, timezone
+    m = re.fullmatch(r'until:(?:(\d{4}-\d{2}-\d{2})T)?(\d{1,2}):(\d{2})Z?', x or '')
+    if not m: return None
+    h, mi = int(m.group(2)), int(m.group(3))
+    if h > 23 or mi > 59: return None
+    now = datetime.now(timezone.utc)
+    if m.group(1):
+        try: t = datetime.strptime(m.group(1), '%Y-%m-%d').replace(hour=h, minute=mi, tzinfo=timezone.utc)
+        except ValueError: return None
+    else:
+        t = now.replace(hour=h, minute=mi, second=0, microsecond=0)
+        if t <= now: t += timedelta(days=1)
+    return 'until:' + t.strftime('%Y-%m-%dT%H:%MZ')
+
+
+def until_at(st):
+    """the epoch a step's until: wait comes at, or None where it has none"""
+    from datetime import datetime, timezone
+    for x in st.get('waits') or []:
+        if x.startswith('until:'):
+            try: return datetime.strptime(x[6:], '%Y-%m-%dT%H:%MZ').replace(tzinfo=timezone.utc).timestamp()
+            except ValueError: return None
+    return None
+
+
+def held_until(st):
+    """True while a step waits on a time still to come"""
+    t = until_at(st)
+    return t is not None and time.time() < t
+
+
+def wait_on(on, flag='wait on'):
+    """the waits a command was given, checked, with any until: made absolute"""
+    out = []
+    for x in on:
+        if x.startswith('until:'):
+            n = until_norm(x)
+            if not n: die(f'{flag} until:<time> is until:HH:MM or until:YYYY-MM-DDTHH:MM (UTC), not "{x}"')
+            out.append(n)
+        elif x in RESOURCES or re.fullmatch(r'plan:[a-z0-9-]+|[a-z0-9-]+:[A-Za-z0-9-]+', x): out.append(x)
+        else: die(f'{flag} is {" | ".join(RESOURCES)} | <plan>:<step> | plan:<plan> | until:<time>, not "{x}"')
+    return out
 
 
 def step(L, sid):
@@ -557,7 +609,7 @@ def machine_use(Ls, live=None):
             if st.get('status') == 'running' and (live is None or live(st)):
                 for m in MACHINES:
                     if step_holds(st, m): use[m]['running'].append(f"{L['plan']} {st['id']}")
-            elif st.get('status') == 'waiting':
+            elif st.get('status') == 'waiting' and not held_until(st):
                 for m in st.get('waits') or []:
                     if m in use: use[m]['waits'].append((L['plan'], st))
     return use
@@ -639,7 +691,7 @@ def wake(a):
             te = importlib.util.module_from_spec(sp); sp.loader.exec_module(te)
             out = {}
             for x in te.idle_problems(te.ledger_view(te.work_ps())):
-                m = re.match(r'([a-z0-9-]+): step ([A-Za-z0-9-]+) (needs only|STALLED|is running in its ledger|waits on ([a-z0-9:-]+))', x)
+                m = re.match(r'([a-z0-9-]+): step ([A-Za-z0-9-]+) (needs only|STALLED|is running in its ledger|waits until|waits on ([a-z0-9:-]+))', x)
                 if m: out[(m.group(1), m.group(2), m.group(3).split(',')[0])] = x
             return out
         except Exception: return {}
@@ -1178,10 +1230,7 @@ def main(a):
             if bad: die(f'--needs takes {", ".join(RESOURCES)}, not {", ".join(bad)}')
             st_['needs'] = nd
         if o.get('waits'):
-            on = [x for x in o['waits'].split(',') if x]
-            for x in on:
-                if not (x in RESOURCES or re.fullmatch(r'plan:[a-z0-9-]+|[a-z0-9-]+:[A-Za-z0-9-]+', x)):
-                    die(f'--waits is {" | ".join(RESOURCES)} | <plan>:<step> | plan:<plan>, not "{x}"')
+            on = wait_on([x for x in o['waits'].split(',') if x], '--waits')
             st_['status'] = 'waiting'; st_['waits'] = on; st_['note'] = o['why']
         L['steps'].append(st_)
     elif cmd == 'set':
@@ -1308,10 +1357,7 @@ def main(a):
         if 'log' in o: s['log'] = o['log']
         if 'quiet' in o: s['quiet'] = float(o['quiet'])
     elif cmd == 'wait':
-        on = [x for x in a[2].split(',') if x]
-        for x in on:
-            if not (x in RESOURCES or re.fullmatch(r'plan:[a-z0-9-]+|[a-z0-9-]+:[A-Za-z0-9-]+', x)):
-                die(f'wait on is {" | ".join(RESOURCES)} | <plan>:<step> | plan:<plan>, not "{x}"')
+        on = wait_on([x for x in a[2].split(',') if x])
         if len(a) < 4 or not a[3].strip(): die('wait needs its why, in words')
         # (ONE COMMAND FOR ONE CHANGE, 2026-12-15: a wait used to take three more turn ends - the Stop hook then asked for a Status
         #  entry, then a Next line, one at a time. A wait now writes its own Status entry, and --next writes the Next line with it)

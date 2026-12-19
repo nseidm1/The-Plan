@@ -322,6 +322,7 @@ def ledger_view(ps):
             # (A STEP WAITING ONLY ON MACHINES IS IN THE QUEUE FOR THEM, by the same order (2026-12-17): PKT, #3 of the order, waited on
             #  the Halo while ONET, #9, needed it, and ONET was handed the free Halo because waits were read after needs)
             res_wait = st.get('status') == 'waiting' and st.get('waits') and all(x in RESOURCES for x in st['waits'])
+            if st.get('status') == 'waiting' and any(x.startswith('until:') for x in st.get('waits') or []): continue   # (held until a time, or over: said below)
             if res_wait and not st.get('needs'): st = {**st, 'needs': [x for x in st['waits'] if x != 'person']}
             if (st.get('status') not in ('pending', 'running') and not res_wait) or st['id'] in busy or not st.get('needs'): continue
             if all(has(r) for r in st['needs']):
@@ -345,7 +346,13 @@ def ledger_view(ps):
             on = st.get('waits')
             if not on:
                 v['waits'].append(f"{n}: step {st['id']} is waiting with nothing the check can test: plans.py wait {n} {st['id']} "
-                                  f"<{ON}|plan:step|plan:name> '<why>'" + (f" ({standing(v, st['id'])} once it says what it waits on)" if standing(v, st['id']) else '')); continue
+                                  f"<{ON}|plan:step|plan:name|until:HH:MM> '<why>'" + (f" ({standing(v, st['id'])} once it says what it waits on)" if standing(v, st['id']) else '')); continue
+            ut = next((x for x in on if x.startswith('until:')), None)
+            if ut:   # (A WAIT ON A TIME holds the step until then, nothing else checked; once it has come, its wait is over)
+                if not _plans().held_until(st):
+                    v['waits'].append(f"{n}: step {st['id']} waits until {ut[6:]}, which has come: its wait is over"
+                                      + (f"; {standing(v, st['id'])}" if standing(v, st['id']) else f": set it pending (plans.py set {n} {st['id']} pending), or wait on what holds it now"))
+                continue
             for x in on:
                 if x in pool and has(x):
                     v['waits'].append(f"{n}: step {st['id']} waits on {x}, which is free now: " + (standing(v, st['id']) or "start it, or wait on what really holds it"))
@@ -364,6 +371,12 @@ def ledger_view(ps):
                             f"; {so} once what it needs is free (plans.py needs {n} {st['id']} <{ON}>, then it is handed a free machine)" if so else
                             f": plans.py needs {n} {st['id']} <{ON}> (what it runs on), or wait on what really holds it"))
     return views
+
+
+def _plans():
+    if REPO_WB not in sys.path: sys.path.insert(0, REPO_WB)
+    import plans
+    return plans
 
 
 def handed_off(step_id, fresh_min=15):
