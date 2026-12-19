@@ -209,7 +209,11 @@ ACTIVE = ('running', 'confirmed')
 PRIORITY = tuple(_pj('PRIORITY') or ())   # (where two plans want one machine; others after, by name)
 RESOURCES = tuple(_pj('RESOURCES') or ('person',))
 MULTI = tuple(_pj('MULTI') or ())     # (a resource with several of itself: a step takes one, the one its words name if free)
-SHARED = tuple(_pj('SHARED') or ())   # (a resource a running step does not take whole)
+# (EVERY MACHINE HAS ROOM FOR SO MANY STEPS, the person 2026-12-19: "it's a machine with resources". SHARED used to name machines a
+#  running step never held, so with an agent on the Mac the hook offered the next Mac step, and the next, the whole queue one turn at
+#  a time. Now each running step holds one of its machine's places: CAPACITY {resource: steps at once} (default 1); the machine is
+#  free while it reads free (resources()) AND has a place left. A SHARED left in an older project file is read as 2 places.)
+CAPACITY = {**{r: 2 for r in (_pj('SHARED') or ())}, **dict(_pj('CAPACITY') or {})}
 LABELS = _pj('LABELS') or {}
 ON = '|'.join(RESOURCES)
 QUIET_MIN = 20
@@ -287,12 +291,12 @@ def ledger_view(ps):
     rank = lambda L: (PRIORITY.index(L.get('plan')) if L.get('plan') in PRIORITY else len(PRIORITY), L.get('plan') or '')
     Ls.sort(key=rank)
     f = resources(ps)
-    pool = {r: ([x.strip() for x in (f.get(r) or '').split(',') if x.strip()] if r in MULTI else bool(f.get(r)))
+    pool = {r: ([x.strip() for x in (f.get(r) or '').split(',') if x.strip()] if r in MULTI else (int(CAPACITY.get(r, 1)) if f.get(r) else 0))
             for r in RESOURCES if r != 'person'}
     has = lambda r: bool(pool.get(r)) if r != 'person' else False
     def claim(needs):
         for r in needs or []:
-            if r in pool: pool[r] = [] if r in MULTI else False   # (a step's MULTI resource is not told which: taken whole)
+            if r in pool: pool[r] = [] if r in MULTI else max(0, pool[r] - 1)   # (a step's MULTI resource is not told which: taken whole)
     views = []
     for L in Ls:   # (first, what runs holds what it needs, whatever its plan's rank)
         v = {'plan': L.get('plan'), 'driven': [], 'stalled': [], 'nolog': [], 'idle': [], 'waits': [], 'noneeds': False, 'dead': [], 'busy': set(),
@@ -305,7 +309,7 @@ def ledger_view(ps):
             if k in ('driven', 'nolog', 'stalled'):
                 (v['driven'] if k != 'stalled' else v['stalled']).append(st['id'] if k != 'stalled' else (st['id'], why))
                 if k == 'nolog': v['nolog'].append(st['id'])
-                if st.get('needs'): claim([r for r in st['needs'] if r not in SHARED + MULTI])   # (one it holds is not free already)
+                if st.get('needs'): claim([r for r in st['needs'] if r not in MULTI])   # (one of its machine's places: CAPACITY)
                 # (A RUNNING STEP HOLDS ITS PHONE TOO, the one its words name, else the first free one (2026-12-17): a phone was read free
                 #  between a step's start and its first adb command, and offered to the next phone step in the order)
                 for r in (st.get('needs') or []):

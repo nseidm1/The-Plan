@@ -35,15 +35,15 @@ one to start from. Every name is optional. Functions take the core module as the
 
 ## Read by turn-end.py
 
-| Name                        | What it is                                                                              |
-| --------------------------- | --------------------------------------------------------------------------------------- |
-| `resources(T, ps)`          | `{resource: what of it is free}`, `''` for none; a `MULTI` resource lists its free ones |
-| `MULTI`, `SHARED`, `LABELS` | resources with several of themselves; ones a running step does not take whole; names    |
-| `PRIORITY`                  | plan names, first first, when two plans want one resource                               |
-| `running(T)`                | what runs that is worth naming at a turn's end                                          |
-| `snapshots(T)`              | what waits on the console                                                               |
-| `notices(T)`                | notices; call `T.handoff_notice()` to keep the handoff-age notice                       |
-| `leftovers(T)`              | what a turn left behind in a repository (a stash, a landed branch): each holds the turn |
+| Name                          | What it is                                                                                                                                               |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `resources(T, ps)`            | `{resource: what of it is free}`, `''` for none; a `MULTI` resource lists its free ones                                                                  |
+| `MULTI`, `CAPACITY`, `LABELS` | resources with several of themselves; how many running steps a machine holds at once (default 1; each running step that needs it takes one place); names |
+| `PRIORITY`                    | plan names, first first, when two plans want one resource                                                                                                |
+| `running(T)`                  | what runs that is worth naming at a turn's end                                                                                                           |
+| `snapshots(T)`                | what waits on the console                                                                                                                                |
+| `notices(T)`                  | notices; call `T.handoff_notice()` to keep the handoff-age notice                                                                                        |
+| `leftovers(T)`                | what a turn left behind in a repository (a stash, a landed branch): each holds the turn                                                                  |
 
 ## Read by wt.sh
 

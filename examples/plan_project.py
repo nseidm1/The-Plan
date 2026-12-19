@@ -78,7 +78,7 @@ WATCH = {'job': watch_job}
 # ---- turn-end.py
 PRIORITY = ()          # (plan names, first first, when two plans want one resource)
 MULTI = ()             # (a resource with several of itself, e.g. phones)
-SHARED = ('local',)    # (a resource a running step does not take whole)
+CAPACITY = {'local': 2}   # (how many running steps a machine holds at once; any other resource holds 1)
 LABELS = {'box': 'the build box', 'local': 'this machine'}
 
 
