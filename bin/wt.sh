@@ -13,6 +13,15 @@
 #                                        WT_LAND_NOW=1 lands at once regardless. A queued landing the window program then refuses
 #                                        is said to be still queued: its own `land` completes it, its `unqueue <name>` drops it. A body
 #                                        file kept in the worktree's own folder (.worktrees/<name>/) goes with the landing
+#   bash wt.sh land --batch <repo> "<title>" <body file> <name1> <name2> ...   SEVERAL GREEN BRANCHES, ONE CHECK RUN (2026-12-20): each
+#                                        branch is squash-merged in the order given into a temporary integration branch (stopping at
+#                                        the first that does not merge cleanly: the ones before it still land, it and the rest are
+#                                        reported), the repo's checks run ONCE on the integrated tree, then main moves to it with one
+#                                        commit per branch. A branch's own title and body are its file <name>.land.txt beside its
+#                                        worktree (.worktrees/<name>/<name>.land.txt: first line the title, then the body); one
+#                                        without takes the given title and body file. Every wording check runs first and any refusal
+#                                        lands nothing; on a failing check nothing lands, exit 1, saying which branches' paths the
+#                                        failure names. The landing window, the in-use and scratch guards apply to every branch.
 #   bash wt.sh scratch <repo> <name> [<base>]   as new, for a worktree that is NEVER landed (a measurement's baseline, a build to
 #                                        try): recorded as scratch (.worktrees/<name>/.scratch-<repo>: the commit it was cut from),
 #                                        so prune can take it back; land refuses it
@@ -45,9 +54,10 @@ HERE="$(cd "$HERE" && pwd)"
 PUB="$(cd "$HERE/.." && pwd)"
 export PLANS_DIR="$HERE"
 what="${1:-}"; repo="${2:-}"; name="${3:-}"; at="${4:-}"
-usage() { echo "bash wt.sh new|scratch|path|land|drop <repo> <name>   |   bash wt.sh list <repo>   |   bash wt.sh guard <repo> [on|off|status]   |   bash wt.sh prune [<repo>]" >&2; exit 2; }
+usage() { echo "bash wt.sh new|scratch|path|land|drop <repo> <name>   |   bash wt.sh land --batch <repo> \"<title>\" <body file> <name>...   |   bash wt.sh list <repo>   |   bash wt.sh guard <repo> [on|off|status]   |   bash wt.sh prune [<repo>]" >&2; exit 2; }
 [ -n "$what" ] || usage
-if [ "$what" != prune ] || [ -n "$repo" ]; then [ -n "$repo" ] && [ -d "$PUB/$repo/.git" ] || usage; fi
+if [ "$what" = land ] && [ "$repo" = --batch ]; then :   # (land --batch <repo> ...: read below, before the case)
+elif [ "$what" != prune ] || [ -n "$repo" ]; then [ -n "$repo" ] && [ -d "$PUB/$repo/.git" ] || usage; fi
 MAIN="$PUB/$repo"
 base="$([ -n "$repo" ] && git -C "$MAIN" symbolic-ref --short HEAD || true)"
 # (THE WORKTREE SITS AS THE CLONE DOES, <root>/<repo>, one level down: .worktrees/<name>/<repo>, with the plans folder linked
@@ -62,6 +72,127 @@ mark="$PUB/.worktrees/$name/.scratch-$repo"
 # (the link to .workbench goes with the last worktree under .worktrees/<name>, and the folder with it)
 tidy() { local top="$PUB/.worktrees/$1"
   [ -n "$(find "$top" -mindepth 1 -maxdepth 1 ! -name .workbench 2> /dev/null)" ] || { rm -f "$top/.workbench"; rmdir "$top" 2> /dev/null || true; }; }
+
+
+# ---- land --batch: several green branches, ONE check run (2026-12-20) ----------------------------------------------------------
+if [ "$what" = land ] && [ "$repo" = --batch ]; then
+  [ "$#" -ge 6 ] || usage
+  brepo="$3"; btitle="$4"; bbody="$5"; shift 5; names=("$@")
+  [ -d "$PUB/$brepo/.git" ] || usage
+  M="$PUB/$brepo"; bbase="$(git -C "$M" symbolic-ref --short HEAD)"; seen=" "
+  lm="$(mktemp -d)"; integ="batch-$$"; idir="$PUB/.worktrees/$integ/$brepo"; made=0
+  cleanup_integ() {
+    if [ "$made" = 1 ]; then
+      git -C "$M" worktree remove --force "$idir" 2> /dev/null || true
+      git -C "$M" branch -q -D "work/$integ" 2> /dev/null || true
+      rm -f "$PUB/.worktrees/$integ/.scratch-$brepo"; tidy "$integ"
+    fi
+    rm -r "$lm" 2> /dev/null || true
+  }
+  bfail() { echo "Refusing: $*; nothing landed." >&2; cleanup_integ; exit 1; }
+  # (1. the cheap guards, every branch, before any work: a refusal of one lands none)
+  for n in "${names[@]}"; do
+    case "$seen" in *" $n "*) bfail "$n is named twice";; esac; seen="$seen$n "
+    d="$PUB/.worktrees/$n/$brepo"; b="work/$n"
+    if [ "${WT_LAND_BUSY:-}" != 1 ] && ! python3 "$SELF/plans.py" inuse "$n" > /dev/null 2>&1; then
+      python3 "$SELF/plans.py" inuse "$n" >&2 || true; bfail "work still runs in $n's worktree (stop it first, or WT_LAND_BUSY=1)"; fi
+    [ -d "$d" ] || bfail "no worktree $d"
+    [ ! -f "$PUB/.worktrees/$n/.scratch-$brepo" ] || bfail "$b is scratch (a baseline, never landed)"
+    [ -z "$(git -C "$d" status --porcelain --untracked-files=normal)" ] || bfail "$d has changes not committed on $b"
+    [ "$(git -C "$M" rev-list --count "$bbase..$b")" -gt 0 ] || bfail "$b has no commit ahead of $bbase"
+  done
+  # (2. every message composed and read by the wording checks, so a wording refusal costs seconds, not a suite)
+  for n in "${names[@]}"; do
+    f="$PUB/.worktrees/$n/$n.land.txt"; b="work/$n"; ttl="$btitle"; bdy=""
+    if [ -s "$f" ]; then ttl="$(head -1 "$f")"; bdy="$(tail -n +2 "$f" | sed '1{/^[[:space:]]*$/d;}')"
+    elif [ -n "$bbody" ] && [ -s "$bbody" ]; then bdy="$(cat "$bbody")"
+    else bdy="$(git -C "$M" log --reverse --format='- %s' "$bbase..$b" | sed -E 's/^- WIP: /- /')"; fi
+    case "$ttl" in *[![:space:]]*) ;; *) bfail "$n's title is empty";; esac
+    case "$ttl" in WIP*|Merge*|Plans:*) bfail "\"$ttl\" ($n) is not a public title (no WIP, Merge or Plans:)";; esac
+    { echo "$ttl"; echo; printf '%s\n' "$bdy"; } > "$lm/$n.msg"
+    if [ -f "$SELF/public_text.py" ] && ! python3 "$SELF/public_text.py" message "$lm/$n.msg" >&2; then
+      bfail "$n's message is not public (above): give it a plain title and body, in $f or the given ones"; fi
+  done
+  # (3. the landing window: each branch asks; a queued one drops out of this batch, any other answer refuses the batch)
+  rsi="$(python3 "$SELF/projectfile.py" land-window "$brepo" 2> /dev/null || true)"; keepn=()
+  for n in "${names[@]}"; do
+    if [ -n "$rsi" ] && [ -f "$rsi" ] && [ -z "${WT_LAND_HELD:-}" ] && [ "${WT_LAND_NOW:-}" != 1 ]; then
+      wcode=0; wline="$(python3 "$rsi" window "$brepo" "$n" "$(head -1 "$lm/$n.msg")" "$lm/$n.msg" --pid $$ --wt "$HERE/wt.sh" 2>&1)" || wcode=$?
+      case "$wcode" in
+        0) echo "$wline"; trap 'python3 "$rsi" release --pid '"$$"' > /dev/null 2>&1 || true' EXIT ;;
+        3|4) echo "$wline"; echo "$n: queued by the landing window, left out of this batch (wt.sh land $brepo $n completes it)"; continue ;;
+        *) echo "$wline" >&2; bfail "the landing window could not be read for $n ($rsi window, exit $wcode); WT_LAND_NOW=1 lands regardless" ;;
+      esac
+    fi
+    keepn+=("$n")
+  done
+  names=("${keepn[@]+"${keepn[@]}"}")
+  [ "${#names[@]}" -gt 0 ] || { echo "Every branch of the batch is queued by the landing window; nothing to land now."; cleanup_integ; exit 0; }
+  # (4. integration: each branch squash-merged in order into a scratch branch; the first that does not merge cleanly stops it)
+  bash "$SELF/wt.sh" scratch "$brepo" "$integ" > /dev/null || bfail "the integration worktree could not be made"; made=1
+  ok=(); shas=(); stopped=""; why=""
+  for n in "${names[@]}"; do
+    if ! out="$(git -C "$idir" merge --squash -q "work/$n" 2>&1)"; then
+      git -C "$idir" reset -q --hard 2> /dev/null || true; stopped="$n"; why="does not merge cleanly onto the branches before it"; break; fi
+    if ! PLANS_MAIN_COMMIT=1 git -C "$idir" commit -q -F "$lm/$n.msg" > /dev/null 2>&1; then
+      git -C "$idir" reset -q --hard 2> /dev/null || true; stopped="$n"; why="adds nothing to the branches before it"; break; fi
+    ok+=("$n"); shas+=("$(git -C "$idir" rev-parse HEAD)")
+  done
+  [ "${#ok[@]}" -gt 0 ] || bfail "$stopped $why"
+  # (5. the repository's checks, ONCE, on the integrated tree)
+  if [ -f "$HERE/commits/$brepo/check.sh" ]; then
+    echo "Running $brepo's checks ONCE on the integration of ${#ok[@]} branch(es): ${ok[*]} ..."
+    cout="$lm/check.out"; ccode=0
+    (cd "$idir" && bash "$HERE/commits/$brepo/check.sh") > "$cout" 2>&1 || ccode=$?
+    cat "$cout"
+    if [ "$ccode" != 0 ]; then
+      touched=""
+      for n in "${ok[@]}"; do
+        while IFS= read -r pth; do
+          if [ -n "$pth" ] && grep -qF -- "$pth" "$cout"; then touched="$touched $n"; break; fi
+        done < <(git -C "$M" diff --name-only "$bbase...work/$n")
+      done
+      echo "The checks failed on the integrated tree. The failure names paths of:${touched:- none of the branches (see the output above)}." >&2
+      bfail "the checks failed (exit $ccode); every branch stays"
+    fi
+  fi
+  # (6. main moves to the integration: a fast-forward when main has not moved, else the commits are picked onto it; the main
+  # checkout's own copies of WT_KEEP_LOCAL files are kept across it, as in a single landing)
+  keep="$(mktemp -d)"; kept=()
+  for p in ${WT_KEEP_LOCAL:-}; do
+    [ -n "$(git -C "$M" status --porcelain -- "$p")" ] || continue
+    mkdir -p "$keep/$(dirname "$p")"; [ -e "$M/$p" ] && cp -p "$M/$p" "$keep/$p"; kept+=("$p")
+    if git -C "$M" ls-files --error-unmatch -- "$p" > /dev/null 2>&1; then git -C "$M" checkout -q -- "$p"; else rm -f "$M/$p"; fi
+  done
+  put_back() { for p in "${kept[@]+"${kept[@]}"}"; do if [ -e "$keep/$p" ]; then cp -p "$keep/$p" "$M/$p"; fi; done; rm -r "$keep" 2> /dev/null || true; }
+  if ! PLANS_MAIN_COMMIT=1 git -C "$M" merge --ff-only -q "work/$integ" > /dev/null 2>&1; then
+    if ! PLANS_MAIN_COMMIT=1 git -C "$M" cherry-pick "$bbase..work/$integ" > /dev/null 2>&1; then
+      git -C "$M" cherry-pick --abort 2> /dev/null || true; git -C "$M" reset -q --merge 2> /dev/null || true; put_back
+      bfail "the checked integration does not land on $bbase (it moved, or a file it writes is changed in the main checkout); the branches stay"
+    fi
+  fi
+  put_back
+  # (7. what landed is tidied as a single landing does, one branch at a time; cherry-picked commits have new ids, so each
+  # is found again by its subject among the newest)
+  for i in "${!ok[@]}"; do
+    n="${ok[$i]}"; d="$PUB/.worktrees/$n/$brepo"
+    sub="$(git -C "$M" log -1 --format=%s "${shas[$i]}")"
+    land_sha="$(git -C "$M" log -n "${#ok[@]}" --format='%H %s' | awk -v s="$sub" -v t=" " '{h=$1; $1=""; sub(/^ /,""); if ($0 == s) {print h; exit}}')"
+    echo "Landed: $(git -C "$M" log --oneline -1 "${land_sha:-${shas[$i]}}")"
+    [ -d "$PUB/.workbench" ] && printf '{"repo":"%s","sha":"%s","branch":"work/%s","at":%s}\n' "$brepo" "${land_sha:-${shas[$i]}}" "$n" "$(date +%s)" >> "$PUB/.workbench/landings.jsonl"
+    if [ -n "${rsi:-}" ] && [ -f "$rsi" ]; then python3 "$rsi" unqueue "$n" > /dev/null 2>&1 || true; fi
+    git -C "$M" worktree remove --force "$d"
+    case "$bbody" in "$PUB/.worktrees/$n/"*) rm -f "$bbody" ;; esac
+    find "$PUB/.worktrees/$n" -mindepth 1 -maxdepth 1 -type f ! -name '.scratch-*' -delete 2> /dev/null || true
+    tidy "$n"; git -C "$M" branch -q -D "work/$n"
+  done
+  cleanup_integ
+  echo "Not pushed: $(git -C "$M" rev-list --count "@{upstream}..HEAD" 2> /dev/null || echo '?') commit(s) on $bbase wait for the person's push."
+  if [ -n "$stopped" ]; then
+    echo "Stopped at $stopped: $why. Not landed: $stopped and every branch after it, which stay. Landed: ${ok[*]}." >&2; exit 1
+  fi
+  exit 0
+fi
 
 case "$what" in
   new|scratch)
@@ -178,10 +309,42 @@ case "$what" in
         *) echo "$wline" >&2; echo "Refusing: the landing window could not be read ($rsi window, exit $wcode); nothing landed. WT_LAND_NOW=1 lands regardless." >&2; exit 1 ;;
       esac
     fi
+    # (FAIL FAST, 2026-12-20: the title and its public-text check run BEFORE the repository's checks, so a wording refusal costs
+    # seconds, not a suite: one landing was refused twice for wording only after an eight-minute check run.)
+    # (ONE COMMIT PER LANDING, A PUBLIC TITLE AND DESCRIPTION The branch's own commits (WIP and all) are
+    # squashed into one commit on main: its title says what changed for someone using the app, its body why, in plain words, no
+    # plan ids, no "WIP", no trailers. The title is $4; the body is the file $5, else the branch's own subjects as a list.
+    # workbench/public_text.py reads the composed message and the landing is refused, nothing merged, when it is not fit
+    # for a public repository: a private plan or step id, a path on one machine, a WIP/Merge/Plans: title.)
+    title="${4:-}"
+    # (2026-12-19: a branch whose only message was the one word 'rename' landed with the title 'rename'. A title argument that
+    # was GIVEN but is blank is refused; with none given, the branch's newest subject - as the training lander (tool/training/
+    # branch.py) writes it, a plain line such as "The model is b" - is used only when it has at least two words, else refused.
+    # WIP/Merge/Plans: still refused)
+    if [ "$#" -ge 4 ]; then
+      case "$title" in *[![:space:]]*) ;; *) echo "Refusing: the landing's title is empty: wt.sh land <Repo> <name> \"<title>\" [<body file>]" >&2; exit 1;; esac
+    else
+      title="$(git -C "$MAIN" log -1 --format=%s "$br")"
+      if [ "$(printf '%s' "$title" | wc -w)" -lt 2 ]; then
+        echo "Refusing: the branch's newest message \"$title\" is not a title: give one: wt.sh land <Repo> <name> \"<title>\" [<body file>]" >&2; exit 1
+      fi
+    fi
+    case "$title" in WIP*|Merge*|Plans:*) echo "Refusing: \"$title\" is not a public title (no WIP, Merge or Plans:)" >&2; exit 1;; esac
+    msg="$(mktemp)"
+    { echo "$title"; echo
+      if [ -n "${5:-}" ] && [ -s "$5" ]; then cat "$5"
+      else git -C "$MAIN" log --reverse --format='- %s' "$base..$br" | sed -E 's/^- WIP: /- /'; fi; } > "$msg"
+    pt="$SELF/public_text.py"
+    if [ ! -f "$pt" ]; then echo "(public text check skipped: no $pt here)" >&2
+    elif ! python3 "$pt" message "$msg" >&2; then
+      rm -f "$msg"
+      echo "Refusing: the message is not public (above). Give a plain title and a body file: wt.sh land <Repo> <name> \"<title>\" <body file>. The branch stays at $dir." >&2
+      exit 1
+    fi
     # (the same checks a snapshot had to pass, on the branch's own tree)
     if [ -x "$HERE/commits/$repo/check.sh" ] || [ -f "$HERE/commits/$repo/check.sh" ]; then
       echo "Running $repo's checks in the worktree ..."
-      (cd "$dir" && bash "$HERE/commits/$repo/check.sh")
+      (cd "$dir" && bash "$HERE/commits/$repo/check.sh") || { rm -f "$msg"; exit 1; }
     fi
     # (a file the merge would write that is changed but not committed in the main checkout stops it: git says which)
     # (A MERGE THAT CONFLICTS IS UNDONE AT ONCE: the main checkout is where training runs, and it is never left half-merged. The
@@ -197,36 +360,6 @@ case "$what" in
       if git -C "$MAIN" ls-files --error-unmatch -- "$p" > /dev/null 2>&1; then git -C "$MAIN" checkout -q -- "$p"; else rm -f "$MAIN/$p"; fi
     done
     put_back() { for p in "${kept[@]+"${kept[@]}"}"; do if [ -e "$keep/$p" ]; then cp -p "$keep/$p" "$MAIN/$p"; fi; done; rm -rf "$keep"; }
-    # (ONE COMMIT PER LANDING, A PUBLIC TITLE AND DESCRIPTION The branch's own commits (WIP and all) are
-    # squashed into one commit on main: its title says what changed for someone using the app, its body why, in plain words, no
-    # plan ids, no "WIP", no trailers. The title is $4; the body is the file $5, else the branch's own subjects as a list.
-    # workbench/public_text.py reads the composed message and the landing is refused, nothing merged, when it is not fit
-    # for a public repository: a private plan or step id, a path on one machine, a WIP/Merge/Plans: title.)
-    title="${4:-}"
-    # (2026-12-19: a branch whose only message was the one word 'rename' landed with the title 'rename'. A title argument that
-    # was GIVEN but is blank is refused; with none given, the branch's newest subject - as the training lander (tool/training/
-    # branch.py) writes it, a plain line such as "The model is b" - is used only when it has at least two words, else refused.
-    # WIP/Merge/Plans: still refused)
-    if [ "$#" -ge 4 ]; then
-      case "$title" in *[![:space:]]*) ;; *) put_back; echo "Refusing: the landing's title is empty: wt.sh land <Repo> <name> \"<title>\" [<body file>]" >&2; exit 1;; esac
-    else
-      title="$(git -C "$MAIN" log -1 --format=%s "$br")"
-      if [ "$(printf '%s' "$title" | wc -w)" -lt 2 ]; then
-        put_back; echo "Refusing: the branch's newest message \"$title\" is not a title: give one: wt.sh land <Repo> <name> \"<title>\" [<body file>]" >&2; exit 1
-      fi
-    fi
-    case "$title" in WIP*|Merge*|Plans:*) put_back; echo "Refusing: \"$title\" is not a public title (no WIP, Merge or Plans:)" >&2; exit 1;; esac
-    msg="$(mktemp)"
-    { echo "$title"; echo
-      if [ -n "${5:-}" ] && [ -s "$5" ]; then cat "$5"
-      else git -C "$MAIN" log --reverse --format='- %s' "$base..$br" | sed -E 's/^- WIP: /- /'; fi; } > "$msg"
-    pt="$SELF/public_text.py"
-    if [ ! -f "$pt" ]; then echo "(public text check skipped: no $pt here)" >&2
-    elif ! python3 "$pt" message "$msg" >&2; then
-      put_back; rm -f "$msg"
-      echo "Refusing: the message is not public (above). Give a plain title and a body file: wt.sh land <Repo> <name> \"<title>\" <body file>. The branch stays at $dir." >&2
-      exit 1
-    fi
     if ! out="$(git -C "$MAIN" merge --squash -q "$br" 2>&1)" || ! PLANS_MAIN_COMMIT=1 git -C "$MAIN" commit -q -F "$msg" 2>> /dev/null; then
       git -C "$MAIN" reset -q --merge 2> /dev/null || true
       put_back; rm -f "$msg"

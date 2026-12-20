@@ -162,5 +162,64 @@ wt land Repo emptytitle "" > "$T/emptytitle" 2>&1; code=$?
 check 'an empty title argument is refused, nothing lands' \
   '[ $code = 1 ] && grep -q "title is empty" "$T/emptytitle" && [ "$(git -C "$P/Repo" log -1 --format=%s)" = "$before" ]'
 
+# (FAIL FAST AND BATCH LANDING, 2026-12-20: a wording refusal came only after an eight-minute check run, and each of several
+# green branches paid for its own run. The repository's check here is a script that counts its runs in $T/runs and fails while
+# $T/failcheck exists, printing what it was told to.)
+mkdir -p "$P/.workbench/commits/Repo"
+printf '#!/bin/bash\necho run >> "%s/runs"\nif [ -f "%s/failcheck" ]; then cat "%s/failcheck"; exit 1; fi\n' "$T" "$T" "$T" > "$P/.workbench/commits/Repo/check.sh"
+runs() { [ -f "$T/runs" ] && wc -l < "$T/runs" | tr -d ' ' || echo 0; }
+mkb() { wt new Repo "$1" > /dev/null 2>&1; printf '%s\n' "$2" > "$W/$1/Repo/$3"; git -C "$W/$1/Repo" add -A; git -C "$W/$1/Repo" commit -qm "The change"; }
+rm -f "$T/runs"
+mkb wordy x wordy.txt
+wt land Repo wordy "WIP: not public" > "$T/wordy" 2>&1; code=$?
+check 'a refused title is refused BEFORE the repository'"'"'s checks run' '[ $code = 1 ] && grep -q "not a public title" "$T/wordy" && [ "$(runs)" = 0 ]'
+printf 'See /Users/someone/private/path for why.\n' > "$T/badbody.txt"
+wt land Repo wordy "A plain title" "$T/badbody.txt" > "$T/wordy2" 2>&1; code=$?
+check 'a body the public-text check refuses is refused before the checks run too' '[ $code = 1 ] && grep -q "NOT PUBLIC" "$T/wordy2" && [ "$(runs)" = 0 ] && [ -d "$W/wordy/Repo" ]'
+wt land Repo wordy "A plain title" > "$T/wordy3" 2>&1; code=$?
+check 'the same branch lands once the wording is fixed, with the checks run once' '[ $code = 0 ] && [ "$(runs)" = 1 ]'
+
+# --batch: two green branches, one check run, one commit each with its own title and body
+rm -f "$T/runs"; before="$(git -C "$P/Repo" rev-list --count HEAD)"
+mkb ba 1 ba.txt; mkb bb 2 bb.txt
+printf 'Adds the first thing\n\nIt lets the user do the first thing.\n' > "$W/ba/ba.land.txt"
+printf 'Adds the second thing\n\nIt lets the user do the second thing.\n' > "$W/bb/bb.land.txt"
+wt land --batch Repo "Fallback title" "$T/none" ba bb > "$T/batch" 2>&1; code=$?
+check 'batch lands two branches with ONE check run' '[ $code = 0 ] && [ "$(runs)" = 1 ] && [ "$(git -C "$P/Repo" rev-list --count HEAD)" = $((before + 2)) ]'
+check 'one commit per branch, each with its own title and body' \
+  '[ "$(git -C "$P/Repo" log -2 --format=%s | tr "\n" "|")" = "Adds the second thing|Adds the first thing|" ] && git -C "$P/Repo" log -1 --format=%b | grep -q "second thing" && [ -f "$P/Repo/ba.txt" ] && [ -f "$P/Repo/bb.txt" ]'
+check 'the landed worktrees and branches are gone, main not left half-merged' '[ ! -e "$W/ba" ] && [ ! -e "$W/bb" ] && ! git -C "$P/Repo" rev-parse -q --verify refs/heads/work/ba > /dev/null && [ -z "$(git -C "$P/Repo" status --porcelain)" ] && [ -z "$(ls -d "$W"/batch-* 2> /dev/null)" ]'
+
+# --batch stops at the first branch that does not merge cleanly: the ones before it land, it is reported, the rest stay
+rm -f "$T/runs"; before="$(git -C "$P/Repo" rev-list --count HEAD)"
+mkb c1 one c1.txt; mkb c2 two clash.txt; mkb c3 three c3.txt
+printf 'other\n' > "$P/Repo/clash.txt"; git -C "$P/Repo" add clash.txt; git -C "$P/Repo" commit -qm "Main touches the clash file"; before=$((before + 1))
+wt land --batch Repo "Batch title" "$T/none" c1 c2 c3 > "$T/stop" 2>&1; code=$?
+check 'batch stops at a branch that does not merge cleanly, landing the ones before it' \
+  '[ $code = 1 ] && [ "$(git -C "$P/Repo" rev-list --count HEAD)" = $((before + 1)) ] && [ -f "$P/Repo/c1.txt" ] && [ ! -e "$W/c1" ]'
+check 'it names the branch it stopped at; that one and the rest stay, and the check ran once' \
+  'grep -q "Stopped at c2" "$T/stop" && [ -d "$W/c2/Repo" ] && [ -d "$W/c3/Repo" ] && [ "$(runs)" = 1 ] && [ -z "$(git -C "$P/Repo" status --porcelain)" ]'
+wt drop Repo c2 > /dev/null 2>&1; git -C "$W/c2/Repo" reset -q --hard HEAD~1 2> /dev/null; wt drop Repo c2 > /dev/null 2>&1
+git -C "$P/Repo" worktree remove --force "$W/c2/Repo" 2> /dev/null; git -C "$P/Repo" branch -q -D work/c2 2> /dev/null; rm -rf "$W/c2"
+
+# --batch with a failing check lands nothing, exit 1, naming the branch whose paths the failure touches
+printf 'FAILED in d2.txt: broken\n' > "$T/failcheck"; rm -f "$T/runs"; before="$(git -C "$P/Repo" rev-list --count HEAD)"
+mkb d1 one d1.txt; mkb d2 two d2.txt
+wt land --batch Repo "Batch title" "$T/none" d1 d2 > "$T/failb" 2>&1; code=$?
+check 'batch with a failing check lands nothing and exits 1' \
+  '[ $code = 1 ] && [ "$(git -C "$P/Repo" rev-list --count HEAD)" = "$before" ] && [ -d "$W/d1/Repo" ] && [ -d "$W/d2/Repo" ] && [ "$(runs)" = 1 ] && [ -z "$(ls -d "$W"/batch-* 2> /dev/null)" ]'
+check 'it says which branch'"'"'s paths the failure names' 'grep -q "names paths of: d2" "$T/failb"'
+rm -f "$T/failcheck"
+
+# --batch: a wording refusal for one branch lands none of them, before any check runs; the scratch guard applies to each
+rm -f "$T/runs"; before="$(git -C "$P/Repo" rev-list --count HEAD)"
+printf 'WIP: bad\n\nBody.\n' > "$W/d1/d1.land.txt"
+wt land --batch Repo "Batch title" "$T/none" d1 d2 > "$T/wordb" 2>&1; code=$?
+check 'batch: one non-public title lands none, and no check runs' '[ $code = 1 ] && [ "$(runs)" = 0 ] && [ "$(git -C "$P/Repo" rev-list --count HEAD)" = "$before" ]'
+wt scratch Repo sc1 > /dev/null 2>&1
+wt land --batch Repo "Batch title" "$T/none" d2 sc1 > "$T/scb" 2>&1; code=$?
+check 'batch refuses a scratch branch, landing none' '[ $code = 1 ] && grep -q "is scratch" "$T/scb" && [ "$(runs)" = 0 ] && [ -d "$W/d2/Repo" ]'
+rm -rf "$P/.workbench/commits"
+
 [ "$fails" = 0 ] && echo "all passed" || echo "$fails failed"
 exit $((fails > 0))
