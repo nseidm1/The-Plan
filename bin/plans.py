@@ -843,6 +843,13 @@ def step_keys(st):
         #  that holds every background command of that session, so its folder named each live agent's wait as this step's: one fresh
         #  wait was reported under eight finished steps of two other plans. Such a step is known by its own file only)
         shared = os.path.basename(d) == 'tasks' and st['log'].endswith('.output')
+        # (NOT A PARENT FOLDER (2026-12-20): a log whose folder holds any sub-folder is a shared parent - the local coder's queue
+        #  log <plans>/scratch/coder/queue.log sits in scratch/coder/, whose sub-folders are one per coder step, so that folder
+        #  key matched every coder step's processes: one landing script was reported as the leftover wait loop of every finished
+        #  coder step whose log was queue.log. Such a step is known by its log file, its brief and its worktrees only)
+        if not shared:
+            try: shared = any(e.is_dir() for e in os.scandir(d))
+            except OSError: pass
         if d not in ('/', ROOT, WB, os.path.join(ROOT, '.worktrees')) and not shared: ks.add(d.rstrip('/') + '/')
     if st.get('brief'):
         ks.add(ab(st['brief']))
