@@ -215,6 +215,12 @@ MULTI = tuple(_pj('MULTI') or ())     # (a resource with several of itself: a st
 #  free while it reads free (resources()) AND has a place left. A SHARED left in an older project file is read as 2 places.)
 CAPACITY = {**{r: 2 for r in (_pj('SHARED') or ())}, **dict(_pj('CAPACITY') or {})}
 LABELS = _pj('LABELS') or {}
+# (THE AGENT LANE (2026-12-20): steps run a median 0.6 h and waited a median 4 h to start, ~4 at once. AGENT_LANE is the most
+#  subagent-run steps (an agent recorded, status running) at once across ALL plans; 0 = no cap, as before. At the cap the hook offers no
+#  further step and says so ONCE in its state line (LANE_NOTE), never blocking the turn on it: the next place that frees is offered.)
+try: AGENT_LANE = max(0, int(_pj('AGENT_LANE') or 0))
+except (TypeError, ValueError): AGENT_LANE = 0
+LANE_NOTE = []
 ON = '|'.join(RESOURCES)
 QUIET_MIN = 20
 
@@ -298,6 +304,9 @@ def ledger_view(ps):
         for r in needs or []:
             if r in pool: pool[r] = [] if r in MULTI else max(0, pool[r] - 1)   # (a step's MULTI resource is not told which: taken whole)
     views = []
+    lane_used = sum(1 for L in Ls for st in L.get('steps') or [] if st.get('status') == 'running' and st.get('agent_id') and not st.get('agent_ended'))
+    lane_full = bool(AGENT_LANE) and lane_used >= AGENT_LANE
+    held_back = 0
     for L in Ls:   # (first, what runs holds what it needs, whatever its plan's rank)
         v = {'plan': L.get('plan'), 'driven': [], 'stalled': [], 'nolog': [], 'idle': [], 'waits': [], 'noneeds': False, 'dead': [], 'busy': set(),
              'order': L.get('order') or [], 'cap': L.get('spend_cap'), 'then': {x['id']: x.get('then') for x in L.get('steps') or [] if x.get('then')}}
@@ -329,6 +338,8 @@ def ledger_view(ps):
             if st.get('status') == 'waiting' and any(x.startswith('until:') for x in st.get('waits') or []): continue   # (held until a time, or over: said below)
             if res_wait and not st.get('needs'): st = {**st, 'needs': [x for x in st['waits'] if x != 'person']}
             if (st.get('status') not in ('pending', 'running') and not res_wait) or st['id'] in busy or not st.get('needs'): continue
+            if lane_full:
+                held_back += all(has(r) for r in st['needs']); continue   # (the agent lane is full: this one waits for a place)
             if all(has(r) for r in st['needs']):
                 # (ONE phone per step, the one its words name if free (pa20 "Razr voice notes"), else the first: the pool was taken
                 # whole, so pa18 on the Fold2 left the Razr idle beside three pending phone steps, 2026-12-11)
@@ -338,10 +349,13 @@ def ledger_view(ps):
                 claim([r for r in st['needs'] if r not in MULTI])
                 for r, x in pick.items(): pool[r] = [y for y in pool[r] if y != x]
         # (the plan's own next step that needs no machine and no person: the consultant's work, by Next first, then in order)
-        v['agent'] = next((st for st in sorted(steps, key=lambda x: not (nx and x['id'].lower() == nx.group(1).lower()))
-                           if st.get('status') in ('pending', 'running') and st['id'] not in busy and not st.get('needs')), None)
-        v['noneeds'] = not busy and not v['agent'] and not any(x.get('needs') for x in steps if x.get('status') in ('pending', 'running')) \
+        agent_c = next((st for st in sorted(steps, key=lambda x: not (nx and x['id'].lower() == nx.group(1).lower()))
+                        if st.get('status') in ('pending', 'running') and st['id'] not in busy and not st.get('needs')), None)
+        v['agent'] = None if lane_full else agent_c
+        if lane_full and agent_c: held_back += 1
+        v['noneeds'] = not busy and not agent_c and not any(x.get('needs') for x in steps if x.get('status') in ('pending', 'running')) \
             and not any(x.get('waits') for x in steps if x.get('status') == 'waiting')
+    LANE_NOTE[:] = [f'agent lane full ({lane_used}/{AGENT_LANE}): {held_back} workable step(s) wait for a place'] if lane_full and held_back else []
     for L, v in zip(Ls, views):   # (last, every waiting step against what it waits on, with the machines as handed out)
         n = v['plan']
         od = v['order']
@@ -812,7 +826,7 @@ def main():
         print('\n'.join(swap_problems() + track_problems() + state_problems() + stale() + idle_problems(view) + next_problems() + wake_problems(view) + hygiene_problems()) or 'the plans say what is true'); return
     text = '\n'.join(plan + [f'{k}\n' + '\n'.join(f'- {x}' for x in v) for k, v in S])
     if '--text' in sys.argv: print(text)
-    elif '--line' in sys.argv: print('STATE: ' + one_line(plan, S, view))
+    elif '--line' in sys.argv: print('STATE: ' + one_line(plan, S, view) + ''.join(f' · {x}' for x in LANE_NOTE))
     else:
         try: hook = json.loads(sys.stdin.read() or '{}') if not sys.stdin.isatty() else {}
         except ValueError: hook = {}
@@ -822,7 +836,7 @@ def main():
         q = asks_in_text(hook)
         if q: problems.append(f'the turn ends on a question in plain text ("{q[:80]}"): ask it with AskUserQuestion, multiple '
                               'choice, the recommended option first and marked (Recommended)')
-        msg = 'STATE: ' + one_line(plan, S, view) + (f' · {cm}' if cm else '')
+        msg = 'STATE: ' + one_line(plan, S, view) + (f' · {cm}' if cm else '') + ''.join(f' · {x}' for x in LANE_NOTE)
         if not problems:
             forget_hold(hook)
             if msg.strip() != 'STATE:': print(json.dumps({'systemMessage': msg}))   # (an empty plans folder: silent)

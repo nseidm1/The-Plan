@@ -34,6 +34,12 @@ Steps are grouped by stage, each with its status, a note, and the commit that fi
 
 Finished plans fold into one row each, with how they ended. A plan whose steps are all done says so and waits to be closed.
 
+## Cap the agents, count what they cost
+
+Set `AGENT_LANE = 6` in the project file to cap the subagent-run steps (an agent recorded with `plans.py agent`, status running) at once across all plans. The Stop hook keeps offering the next workable step on a free place only while fewer than that many agent steps run. At the cap it offers nothing more and says so once in its state line (`agent lane full (6/6): 2 workable step(s) wait for a place`); it never blocks the turn on that. `0`, or no setting, is no cap.
+
+Record what a step cost with `plans.py spend <plan> <id> <usd> [--tokens N] [--model M]`. Each call adds one entry, so an agent, its Haiku calls and a rerun can each have one. `plans.py show` prints a step's total, and `plans.py spend <plan> --day [YYYY-MM-DD]` prints the day's total by model and the mean per done step. Setting a step done with an agent recorded and no spend entry prints a one-line warning; it is not a refusal.
+
 ## Install it in Claude Code
 
 The Plan is a Claude Code plugin. Install it once and its hooks come with it, with no settings to wire:

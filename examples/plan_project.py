@@ -79,6 +79,7 @@ WATCH = {'job': watch_job}
 PRIORITY = ()          # (plan names, first first, when two plans want one resource)
 MULTI = ()             # (a resource with several of itself, e.g. phones)
 CAPACITY = {'local': 2}   # (how many running steps a machine holds at once; any other resource holds 1)
+AGENT_LANE = 0         # (the most subagent-run steps (agent recorded, running) at once across all plans; 0 = no cap)
 LABELS = {'box': 'the build box', 'local': 'this machine'}
 
 

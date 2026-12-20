@@ -88,6 +88,8 @@ A ledger: {"plan": "speed", "file": "PLAN-speed.md", "state": "running", "next":
                                                     --agent refuses a step whose brief lacks a rule
   python3 plans.py agent <name> <id> <agent id>     AGENT OWNERSHIP (the person 2026-12-16): the agent that works the step,
                                                     recorded at launch; an agent-watched step is set running only once it is
+  python3 plans.py spend <name> <id> <usd> [--tokens N] [--model M]   what a step cost: one entry per agent, Haiku call or rerun, summed on show
+  python3 plans.py spend <name> --day [YYYY-MM-DD]   the day's spend by model and the mean per done step (default today)
   python3 plans.py agent-ended <agent id> ["<report>"]   its report arrived: a step it leaves running wakes and holds the turn
   (LEFT BEHIND: what the project file counts as left behind with no step owning it (orphans) holds the turn)
   python3 plans.py owns <name> <id> <kind>:<what>...   what a step started: server:<port> worktree:<name> path:<path> pid:<pid>,
@@ -1083,9 +1085,47 @@ def lock():
             time.sleep(0.2)
 
 
+def step_spend(s):
+    """total usd of a step's spend entries"""
+    return sum(float(e.get('usd') or 0) for e in s.get('spend') or [])
+
+
+def spend_cmd(a):
+    """SPEND PER STEP: spend <plan> <id> <usd> [--tokens N] [--model M] appends an entry (an agent, its Haiku calls and a rerun are
+    each one); spend <plan> --day [YYYY-MM-DD] prints the day's total by model and the mean per done step"""
+    use = 'spend <plan> <id> <usd> [--tokens N] [--model M]  |  spend <plan> --day [YYYY-MM-DD]'
+    if not a: die(use)
+    if '--day' in a:
+        i = a.index('--day'); day = a[i + 1] if len(a) > i + 1 else time.strftime('%Y-%m-%d')
+        if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', day): die(use)
+        L = load(a[0]); by, per = {}, {}
+        for s in L['steps']:
+            for e in s.get('spend') or []:
+                if time.strftime('%Y-%m-%d', time.localtime(e.get('at') or 0)) != day: continue
+                m = e.get('model') or 'unknown'; by[m] = by.get(m, 0) + float(e.get('usd') or 0)
+                if s.get('status') == 'done': per[s['id']] = per.get(s['id'], 0) + float(e.get('usd') or 0)
+        print(f"{L['plan']} {day}: ${sum(by.values()):.2f} in total")
+        for m, v in sorted(by.items(), key=lambda x: -x[1]): print(f"  {m}: ${v:.2f}")
+        print(f"  mean per done step: " + (f"${sum(per.values()) / len(per):.2f} over {len(per)} done step(s) with spend" if per else 'no done step has spend that day'))
+        return
+    o, a = opts(a, {'tokens', 'model'})
+    if len(a) != 3: die(use)
+    try: usd = float(a[2].lstrip('$')); tok = int(o['tokens']) if o.get('tokens') else None
+    except ValueError: die(use)
+    if usd < 0: die('spend is not negative')
+    L = load(a[0]); s = step(L, a[1])
+    e = {'usd': usd, 'at': time.time()}
+    if tok is not None: e['tokens'] = tok
+    if o.get('model'): e['model'] = o['model']
+    s.setdefault('spend', []).append(e); save(L)
+    print(f"{s['id']}: spend ${step_spend(s):.2f} over {len(s['spend'])} entr{'y' if len(s['spend']) == 1 else 'ies'}")
+
+
 def main(a):
     _held = lock() if a and a[0] not in READ_ONLY else None
     if a and a[0] == 'wake': wake(a[1:]); return
+    if a and a[0] == 'spend':
+        spend_cmd(a[1:]); return
     if a and a[0] == 'agent-ended':
         # (its report arrived: every step that agent works is marked, and a step it leaves running says so to the wake and the Stop hook)
         if len(a) < 2: die('agent-ended <agent id> ["<what it reported>"]')
@@ -1228,7 +1268,7 @@ def main(a):
         if CODE_ROUTE:
             r_, h_ = code_counts(L); print(f"  code by: route {r_}, hand {h_}")
         for s in L['steps']:
-            print(f"  {s['id']:<6} {s['status']:<8} {s['step']}" + (f"  <{','.join(s['needs'])}>" if s.get('needs') else '') + (f"  (waits on {','.join(s['waits'])})" if s.get('waits') else '') + (f"  [{s['commit']}]" if s.get('commit') else '') + (f"  - {s['note']}" if s.get('note') else ''))
+            print(f"  {s['id']:<6} {s['status']:<8} {s['step']}" + (f"  <{','.join(s['needs'])}>" if s.get('needs') else '') + (f"  (waits on {','.join(s['waits'])})" if s.get('waits') else '') + (f"  [{s['commit']}]" if s.get('commit') else '') + (f"  - {s['note']}" if s.get('note') else '') + (f"  spend ${step_spend(s):.2f}" if s.get('spend') else ''))
         import subprocess
         for n_, st_, m_ in idle_waits(all_ledgers(), watch_live(subprocess.run(['ps', '-axo', 'command='], capture_output=True, text=True).stdout)):
             if n_ == L['plan']: print('  WAIT ON NOTHING: ' + idle_wait_text(n_, st_, m_))
@@ -1323,6 +1363,8 @@ def main(a):
             if (o.get('commit') or s.get('commit') or LANDED.search(res)) and not CODE_BY.search(res):
                 die(f"{s['id']} is not set done: it has a landed commit and its result does not say how the code was written (CODE ROUTE). "
                     "Add, for each change, 'code by: route' or 'code by: hand, because <why>' to the result; a step with no code of its own: --no-code")
+        if a[2] == 'done' and s.get('agent_id') and not s.get('spend'):
+            print(f"warning: {s['id']} is set done with an agent recorded and no spend: plans.py spend {L['plan']} {s['id']} <usd> [--tokens N] [--model M]", file=sys.stderr)
         s['status'] = a[2]; s['at'] = time.time()
         if len(a) > 3: s['note'] = a[3]
         if 'commit' in o: s['commit'] = o['commit']
