@@ -1498,7 +1498,14 @@ def main(a):
     elif cmd == 'owns':
         # (HYGIENE: what a step started and must leave clean: server:<port> worktree:<name> path:<path> pid:<pid>, and the project's kinds)
         rs = [x for x in a[2:] if x]
-        bad = [x for x in rs if x.partition(':')[0] not in OWN_KINDS or not x.partition(':')[2]]
+        def _bad_ref(x):
+            k, _, w = x.partition(':')
+            if k not in OWN_KINDS or not w: return True
+            # (a pid, a port, a worktree name never has whitespace: 'pid:1503 99359' from pgrep was once recorded as one ref no process
+            # matches, so its step could never end clean; a path may hold a space, as macOS folders do)
+            if k not in ('path', 'halopath') and any(c.isspace() for c in w): return True
+            return k == 'pid' and not w.isdigit()
+        bad = [x for x in rs if _bad_ref(x)]
         if not rs or bad: die('owns takes <kind>:<what> ..., kind one of ' + ', '.join(OWN_KINDS) + (f'; not {bad}' if bad else ''))
         s = step(L, a[1]); s['owns'] = sorted(set((s.get('owns') or []) + rs))
     elif cmd == 'release':
