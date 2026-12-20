@@ -1,6 +1,6 @@
 {
   "name": "the-plan",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "Plan big work with an AI coding agent, then watch it get done: plan ledgers, a Stop hook that keeps plans honest, worktree landing, a main-checkout guard, and a local coding model as a resource.",
   "homepage": "https://github.com/nseidm1/The-Plan",
   "license": "MIT",
