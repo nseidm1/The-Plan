@@ -21,6 +21,7 @@ wt() { bash "$P/.workbench/wt.sh" "$@"; }
 fails=0
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails + 1)); fi; }
 W="$P/.worktrees"
+export WT_DERIVED="$T/derived"; mkdir -p "$WT_DERIVED"
 
 # (A CMAKE BUILD DIR is never copied into a new worktree, whichever folder its cache names: a copy fails to build. 2026-12-19)
 mkdir -p "$P/.workbench/commits/Repo" "$P/Repo/bstale" "$P/Repo/bgood"
@@ -69,6 +70,26 @@ check 'prune with no repo takes every repo'"'"'s' '[ ! -e "$W/elsewhere" ] && gr
 git -C "$W/dirty/Repo" checkout -q -- f.txt
 wt drop Repo dirty > /dev/null 2>&1
 check 'drop takes a scratch worktree back with its record' '[ ! -e "$W/dirty" ]'
+
+# (DERIVEDDATA OF A REMOVED WORKTREE, WTDERIVEDDATA: a DerivedData folder whose WorkspacePath is inside the removed
+# worktree and no longer exists goes; one naming a workspace that still exists, or another worktree sharing the
+# name's prefix, stays.)
+wt scratch Repo dd > /dev/null 2>&1
+mkdir -p "$WT_DERIVED/A" "$WT_DERIVED/B" "$WT_DERIVED/C" "$P/Repo/ios/Runner.xcworkspace"
+python3 - "$WT_DERIVED" "$W" "$P" <<'PY'
+import sys, plistlib
+d, w, p = sys.argv[1], sys.argv[2], sys.argv[3]
+for name, wp in (("A", w + "/dd/Repo/ios/Runner.xcworkspace"),
+                 ("B", p + "/Repo/ios/Runner.xcworkspace"),
+                 ("C", w + "/ddx/Repo/x.xcworkspace")):
+    with open(d + "/" + name + "/info.plist", "wb") as f:
+        plistlib.dump({"WorkspacePath": wp}, f)
+PY
+wt drop Repo dd > /dev/null 2>&1
+check 'drop removes a DerivedData folder built from the removed worktree' '[ ! -e "$WT_DERIVED/A" ]'
+check 'and keeps one whose workspace still exists' '[ -e "$WT_DERIVED/B" ]'
+check 'and one naming another worktree that shares the name prefix' '[ -e "$WT_DERIVED/C" ]'
+rm -rf "$WT_DERIVED/B" "$WT_DERIVED/C"
 
 # (A landing that lands at once - WT_LAND_NOW=1, or any landing that gets through - must take its name off the landing
 # window's queue, or the window program lands it again later: the project file names a window program that records its

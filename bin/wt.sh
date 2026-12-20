@@ -69,8 +69,32 @@ links="$HERE/commits/$repo/LINKS.txt"
 # (A SCRATCH WORKTREE'S RECORD sits beside it, outside the repo's tree, so no commit can carry it: hygiene, 2026-12-14, when
 # baselines cut to measure against were left with their builds, gigabytes each, and nothing said which could go)
 mark="$PUB/.worktrees/$name/.scratch-$repo"
+# (DERIVEDDATA OF A REMOVED WORKTREE, WTDERIVEDDATA: building a worktree's iOS app leaves an Xcode DerivedData folder
+# (~87 MB each) whose info.plist names the workspace it was built from (key WorkspacePath, a path inside the worktree).
+# Once the worktree is gone nothing can use that folder again: 614 such folders (30 GB) were found by hand and cleared
+# 2026-12-19. derived_clear removes the ones naming the given folder, only when that path no longer exists.)
+derived_clear() { local dir="${WT_DERIVED:-$HOME/Library/Developer/Xcode/DerivedData}" f
+  [ -d "$dir" ] || return 0
+  python3 - "$dir" "$1" <<'PY' | while read -r f; do rm -rf "$f"; done
+import os, sys, plistlib
+dirp, top = sys.argv[1], sys.argv[2]
+try:
+    entries = os.listdir(dirp)
+except OSError:
+    sys.exit(0)
+for e in entries:
+    try:
+        with open(os.path.join(dirp, e, "info.plist"), "rb") as f:
+            wp = plistlib.load(f).get("WorkspacePath", "")
+    except Exception:
+        continue
+    if (wp == top or wp.startswith(top.rstrip("/") + "/")) and not os.path.exists(wp):
+        print(os.path.join(dirp, e))
+PY
+}
 # (the link to .workbench goes with the last worktree under .worktrees/<name>, and the folder with it)
 tidy() { local top="$PUB/.worktrees/$1"
+  derived_clear "$top"
   [ -n "$(find "$top" -mindepth 1 -maxdepth 1 ! -name .workbench 2> /dev/null)" ] || { rm -f "$top/.workbench"; rmdir "$top" 2> /dev/null || true; }; }
 
 
