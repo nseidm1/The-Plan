@@ -76,6 +76,7 @@ A ledger: {"plan": "speed", "file": "PLAN-speed.md", "state": "running", "next":
                                                     BE MONITORABLE (the person, 2026-12-16)
   python3 plans.py watch <name> <id> --<watch> <what> [--quiet <min>]   [project] a watch the project file adds (WATCH), e.g.
                                                     a job on a remote machine whose log is mirrored to a local log
+  python3 plans.py health                           each project health check (HEALTH in the project file): ok, or why not
   python3 plans.py running                          THE RESUME VIEW: every running step, its watch, its log's newest line,
                                                     what it owns and its brief (read after a context reset)
   python3 plans.py inuse <worktree name>            exit 1 while a process works in that worktree (wt.sh land asks first)
@@ -929,6 +930,22 @@ def code_counts(L):
 #  changes passed every test and screenshot while one of them did not work in the running app. The rule is The-Plan's; how a project checks
 #  its running product is the project's LIVE_CHECK, added to the rule's sentence)
 LIVE_CHECK = _pj('LIVE_CHECK') or ''
+HEALTH = dict(_pj('HEALTH') or {})   # (resource -> shell command; exit 0 = usable now. The project's own checks, e.g. a CLI login)
+
+
+def health(res, run=None):
+    """None where res has no HEALTH check or its check passes now, else the reason: the check's last output line (or 'exit <n>')"""
+    import subprocess
+    cmd = HEALTH.get(res)
+    if not cmd: return None
+    run = run or subprocess.run
+    try:
+        r = run(cmd, shell=True, capture_output=True, text=True, timeout=120)
+    except (subprocess.TimeoutExpired, OSError) as e:
+        return f"{res}: its health check did not answer ({e.__class__.__name__})"
+    if r.returncode == 0: return None
+    lines = [x for x in ((r.stdout or '') + (r.stderr or '')).splitlines() if x.strip()]
+    return f"{res}: " + (lines[-1][:240] if lines else f"exit {r.returncode}")
 BRIEF_SCOPE = _pj('BRIEF_SCOPE') or ('you work for the session that launched you, only under {root}/, never git push. {land} '
                                      'Work files go in the folder of your log below.')
 
@@ -1183,6 +1200,13 @@ def main(a):
         if L.get('order'): print(f"standing order: {', '.join(L['order'])}" + (f"; Opus cap ${L['spend_cap']:g} a step" if L.get('spend_cap') else ''))
         if not L.get('rules') and not L.get('order'): print('no rules and no standing order')
         return
+    if a and a[0] == 'health':
+        if not HEALTH: print('no health checks in the project file'); return
+        bad = 0
+        for r in HEALTH:
+            why = health(r)
+            print(f"{r}: ok" if not why else why); bad += 1 if why else 0
+        sys.exit(1 if bad else 0)
     if a and a[0] == 'running':
         # (THE RESUME VIEW: after a context reset, every running step with its watch, the newest line of its log, what it owns and its
         #  brief, read from the ledgers rather than remembered; the handoff points here)
@@ -1351,6 +1375,11 @@ def main(a):
             import subprocess
             w = round_blocker(all_ledgers(), L['plan'], s, watch_live(subprocess.run(['ps', '-axo', 'command='], capture_output=True, text=True).stdout))
             if w: die(w)
+        if a[2] == 'running':
+            for r in (s.get('needs') or []):
+                if r in HEALTH:
+                    why = health(r)
+                    if why: die(f"{s['id']} is not set running: {why} (the project's health check for {r}; fix it, then set it running again)")
         if a[2] == 'running' and (_pj('GUARD_RESOURCE') in (s.get('needs') or []) or not s.get('needs')):
             g = guard()
             if g: die(_pj('GUARD_REFUSAL', '{sid} is not set running: {g}').format(sid=s['id'], g=g, plan=L['plan']))
