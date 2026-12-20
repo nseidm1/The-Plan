@@ -45,7 +45,7 @@ check('the step is added', r.returncode == 0)
 r = P('needs', 'demo', 'C1', 'coder')
 check('(a) needs coder with the route not ready: exit 0, stderr warns ROUTE NOT READY', r.returncode == 0 and 'WARNING: ROUTE NOT READY' in r.stderr)
 
-r = P('brief', 'demo', 'C1', '--task', task, '--log', os.path.join(tmp, 'c1.log'), '--machine', 'mac')
+r = P('brief', 'demo', 'C1', '--task', task, '--log', os.path.join(tmp, 'c1.log'), '--tier', 'local', '--machine', 'mac')
 check('(b) brief for a step that needs coder: exit 0, stdout only the brief path, stderr warns', r.returncode == 0
       and len(r.stdout.strip().splitlines()) == 1 and r.stdout.strip().endswith('demo-C1.md') and 'WARNING: ROUTE NOT READY' in r.stderr)
 

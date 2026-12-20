@@ -47,7 +47,7 @@ has 'show' 'S2 +waiting .*waits on demo:S1' P show demo
 check 'next' P next demo 'S1: write the first thing'
 refuse 'set running unwatched' P set demo S1 running
 printf 'Write the first thing.\n' > "$tmp/task.md"
-check 'brief' P brief demo S1 --task "$tmp/task.md" --log "$tmp/s1.log" --machine none
+check 'brief' P brief demo S1 --task "$tmp/task.md" --log "$tmp/s1.log" --tier local --machine none
 has 'the brief carries the standing rules' 'MONITORABLE:.*s1\.log' cat "$PLANS_DIR/scratch/briefs/demo-S1.md"
 check 'watch (an agent with no worktree)' P watch demo S1 --agent none --log "$tmp/s1.log" --quiet 30
 mkdir -p "$PLANS_DIR/scratch/w"
@@ -77,7 +77,7 @@ check 'rule' P rule demo 'Treat my bars as trade-offs, not gates'
 has 'rules lists it with the order' '^1\. [0-9-]+ "Treat my bars as trade-offs, not gates"' P rules demo
 has 'rules shows the standing order and cap' 'standing order: S2, S1; Opus cap \$75' P rules demo
 has 'the plan file shows the rules' '^1\. [0-9-]+: "Treat my bars as trade-offs, not gates"' P md demo
-check 'a brief after the rule' P brief demo S2 --task "$tmp/task.md" --log "$tmp/s2b.log" --machine none
+check 'a brief after the rule' P brief demo S2 --task "$tmp/task.md" --log "$tmp/s2b.log" --tier local --machine none
 has 'every brief carries the rules and the order' 'DIRECTION .*Treat my bars as trade-offs, not gates.*standing order: S2, S1.*cap \$75' cat "$PLANS_DIR/scratch/briefs/demo-S2.md"
 has 'every brief says a recommendation becomes a step' '^RECOMMEND: ' cat "$PLANS_DIR/scratch/briefs/demo-S2.md"
 has 'every brief carries PROOF (a fix with a test that fails without it)' '^PROOF: a fix lands with a test that fails without it' cat "$PLANS_DIR/scratch/briefs/demo-S2.md"

@@ -81,7 +81,7 @@ A ledger: {"plan": "speed", "file": "PLAN-speed.md", "state": "running", "next":
   python3 plans.py inuse <worktree name>            exit 1 while a process works in that worktree (wt.sh land asks first)
   (DURABILITY, the person 2026-12-16: one writer at a time (plans/.lock), unique temp files, a wake that reports a
    watch it cannot read instead of crashing and ends when plans.py changes)
-  python3 plans.py brief <name> <id> --task <file> --log <path> [--machine <where>] [--worktree <repo>:<name>]
+  python3 plans.py brief <name> <id> --task <file> --log <path> --tier local|haiku|sonnet|opus [--why "<why no cheaper tier>"] [--machine <where>] [--worktree <repo>:<name>]
                                                     THE AGENT BRIEF (the person 2026-12-16): the task plus the standing rules
                                                     (scope, monitorable, the project's own, hygiene, measure, end), written to
                                                     scratch/briefs/<plan>-<id>.md; send its text as the agent's prompt. watch
@@ -904,7 +904,7 @@ def shlex_q(x):
 BRIEFS = os.path.join(WB, 'scratch', 'briefs')
 BRIEF_RULES = list(_pj('BRIEF_RULES') or [])   # (the project's own rules, (MARK:, text), after MONITORABLE)
 CODE_ROUTE = (_pj('CODE_ROUTE') or '').strip()   # (the project's cheap way to write code: a sentence, the command and when to use it)
-BRIEF_MARKS = ('SCOPE:', 'MONITORABLE:', 'WAITING:') + tuple(m for m, _ in BRIEF_RULES) + ('HYGIENE:', 'MEASURE:', 'PROOF:', 'LIVE CHECK:') + (('CODE ROUTE:',) if CODE_ROUTE else ()) + ('END:',)
+BRIEF_MARKS = ('TIER:', 'SCOPE:', 'MONITORABLE:', 'WAITING:') + tuple(m for m, _ in BRIEF_RULES) + ('HYGIENE:', 'MEASURE:', 'PROOF:', 'LIVE CHECK:') + (('CODE ROUTE:',) if CODE_ROUTE else ()) + ('END:',)
 
 CODE_BY = re.compile(r'code by:\s*(route|hand)\b', re.I)
 LANDED = re.compile(r'\blanded\s+[0-9a-f]{7,40}\b', re.I)
@@ -1299,7 +1299,7 @@ def main(a):
             die(f'{a[0]} is NOT confirmed: it is not ready for the loop. Put right, then confirm again:\n{why}')
         L.setdefault('log', []).append({'t': time.strftime('%H:%M'), 'at': time.time(), 'text': f'Confirmed by the person: "{words}"; plan-check clean, ready for the loop.'}); save(L)
         print(f'{a[0]}: confirmed, and ready for the loop (plan-check clean)'); return
-    o, a = opts([{'--add': '--add=1', '--no-code': '--no-code=1'}.get(x, x) for x in a], {'group', 'note', 'commit', 'log', 'quiet', 'later', 'session', 'next', 'agent', 'task', 'machine', 'worktree', 'brief', 'then', 'cap', 'needs', 'waits', 'why'} | set(_pj('WATCH') or {}))
+    o, a = opts([{'--add': '--add=1', '--no-code': '--no-code=1'}.get(x, x) for x in a], {'group', 'note', 'commit', 'log', 'quiet', 'later', 'session', 'next', 'agent', 'task', 'machine', 'worktree', 'brief', 'then', 'cap', 'needs', 'waits', 'why', 'tier'} | set(_pj('WATCH') or {}))
     if '--add=1' in a: a.remove('--add=1'); o['add'] = '1'
     if '--no-code=1' in a: a.remove('--no-code=1'); o['no-code'] = '1'
     if not a: die(__doc__.split('\n\n')[-1])   # (a command with no plan named: its usage, never a traceback)
@@ -1474,15 +1474,20 @@ def main(a):
     elif cmd == 'brief':
         # (THE AGENT BRIEF: the step's task (--task <file>) and the standing rules, written to scratch/briefs/<plan>-<id>.md; the
         #  consultant sends that file's text as the agent's prompt. plans.py watch --agent refuses a step whose brief is missing a rule)
-        if 'log' not in o or 'task' not in o: die('brief <plan> <id> --task <file with the task> --log <progress log> [--machine mac|halo|phone|none] [--worktree <repo>:<name>]')
+        if 'log' not in o or 'task' not in o: die('brief <plan> <id> --task <file with the task> --log <progress log> --tier local|haiku|sonnet|opus [--why "<why no cheaper tier>"] [--machine mac|halo|phone|none] [--worktree <repo>:<name>]')
+        tier = o.get('tier', '')
+        if tier not in ('local', 'haiku', 'sonnet', 'opus'): die('brief needs --tier local|haiku|sonnet|opus: the cheapest that can do the step (local first, the person 2026-12-20)')
+        why = (o.get('why') or '').strip()
+        if tier != 'local' and not why:
+            die(f'--tier {tier} needs --why "<why local' + (', haiku' if tier in ('sonnet', 'opus') else '') + (', sonnet' if tier == 'opus' else '') + ' cannot do it>"')
         try: task = open(o['task']).read().strip()
         except OSError: die(f'no task file {o["task"]}')
         wt = o.get('worktree', '')
         if wt and ':' not in wt: die('--worktree takes <repo>:<name>, e.g. MyRepo:fix')
         s = step(L, a[1]); os.makedirs(BRIEFS, exist_ok=True)
         bp = os.path.join(BRIEFS, f"{L['plan']}-{s['id']}.md")
-        open(bp, 'w').write(task + '\n' + brief_rules(L['plan'], s['id'], o['log'], o.get('machine', 'mac'), wt))
-        s['brief'] = bp; print(bp)
+        open(bp, 'w').write(task + '\n' + f'TIER: {tier} (local first, the person 2026-12-20: start on the cheapest rung that can do the step); why not cheaper: {why or "it is local"}\n' + brief_rules(L['plan'], s['id'], o['log'], o.get('machine', 'mac'), wt))
+        s['brief'] = bp; s['tier'] = tier; s['tier_why'] = why; print(bp)
         if 'coder' in (s.get('needs') or []) or o.get('machine') == 'coder':
             w = route_warning()
             if w: print('WARNING: ' + w + ' (the step is still handed to the coder; open the route before it runs)', file=sys.stderr)

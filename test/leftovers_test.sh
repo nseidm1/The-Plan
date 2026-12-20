@@ -15,7 +15,7 @@ git -C "$R" config user.email t@example.invalid; git -C "$R" config user.name T
 echo hi > "$R/a.txt"; git -C "$R" add -A; git -C "$R" commit -q -m First
 P new demo draft 'A demo plan' --repos Demo > /dev/null; P add demo S1 'first' --needs person > /dev/null; P confirm demo 'Yes, go.' > /dev/null; P state demo running > /dev/null
 mkdir -p "$tmp/logs"; echo start > "$tmp/logs/s1.log"; echo task > "$tmp/task.md"
-P brief demo S1 --task "$tmp/task.md" --log "$tmp/logs/s1.log" --machine none > /dev/null
+P brief demo S1 --task "$tmp/task.md" --log "$tmp/logs/s1.log" --tier local --machine none > /dev/null
 P watch demo S1 --agent none --log "$tmp/logs/s1.log" > /dev/null
 P agent demo S1 agent-0001 > /dev/null; P set demo S1 running > /dev/null
 
@@ -30,7 +30,7 @@ kill $LP; wait $LP 2>/dev/null; sleep 1
 if out="$(P set demo S1 done 'wrote it' 2>&1)"; then ok 'set done passes once the loop is stopped'; else bad "set done after stop: $out"; fi
 
 # (1b) a loop released with a reason does not refuse
-echo s > "$tmp/logs/s2.log"; P add demo S2 'second' --needs person > /dev/null; P brief demo S2 --task "$tmp/task.md" --log "$tmp/logs/s2.log" --machine none > /dev/null
+echo s > "$tmp/logs/s2.log"; P add demo S2 'second' --needs person > /dev/null; P brief demo S2 --task "$tmp/task.md" --log "$tmp/logs/s2.log" --tier local --machine none > /dev/null
 bash -c "until grep -q NEVER $tmp/logs/s2.log; do sleep 1; done" &
 LP=$!; sleep 1
 P release demo S2 "pid:$LP" 'kept on purpose' > /dev/null

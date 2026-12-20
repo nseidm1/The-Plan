@@ -19,7 +19,7 @@ echo hi > "$R/a.txt"; git -C "$R" add -A; git -C "$R" commit -q -m 'First'
 check 'new' P new demo draft 'Demo' --repos Demo
 for i in 1 2 3 4; do check "add C$i" P add demo C$i "step $i" --needs person; done
 printf 'Do it.\n' > "$tmp/task.md"
-check 'brief' P brief demo C1 --task "$tmp/task.md" --log "$tmp/c1.log" --machine mac
+check 'brief' P brief demo C1 --task "$tmp/task.md" --log "$tmp/c1.log" --tier local --machine mac
 has 'the brief carries the code route rule' "^CODE ROUTE: run route.sh --thinking low .*Your report says 'code by: route' or 'code by: hand, because <why>' for each change" cat "$PLANS_DIR/scratch/briefs/demo-C1.md"
 refuse 'a landed commit and no code by: in the result' P set demo C1 done 'did it' --commit abc1234
 has 'the refusal says what to add' "code by: route.*code by: hand, because <why>.*--no-code" sh -c "python3 '$T/bin/plans.py' set demo C1 done 'did it' --commit abc1234 2>&1"

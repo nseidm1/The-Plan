@@ -27,7 +27,7 @@ refuse 'that kind without the project' env PLANS_PROJECT=none python3 "$T/bin/pl
 check 'paths with the project prefix' P paths demo J1 box:out/zz
 has 'the path prefix is the project'"'"'s' 'not a path under root$' env PLANS_PROJECT=none python3 "$T/bin/plans.py" paths demo J1 box:out/zz
 printf 'Do it.\n' > "$tmp/task.md"
-check 'brief' P brief demo L1 --task "$tmp/task.md" --log "$tmp/l1.log" --machine local
+check 'brief' P brief demo L1 --task "$tmp/task.md" --log "$tmp/l1.log" --tier local --machine local
 has 'the brief carries the project rule' '^THE BOX: long jobs run on the box \(local is' cat "$PLANS_DIR/scratch/briefs/demo-L1.md"
 check 'watch (a subagent)' P watch demo L1 --agent none --log "$tmp/l1.log"
 check 'agent' P agent demo L1 agent-0001
