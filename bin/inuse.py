@@ -47,9 +47,24 @@ def containers_running(run=subprocess.run):
 IDLE_COMMANDS = ('sleep', 'tail')
 
 
-def find(wt, lsof_text, skip=(), is_alive=alive, vm_idle=False):
+# (FSMONITOR 2026-12-20: a git fsmonitor daemon holds the worktree's folders open for as long as it lives, so it read as work
+# forever and three landings were refused by such daemons. It is a cache, not work: ending it loses nothing, and git starts a
+# new one when needed. lsof's 'c' field only says `git`, so the full command line is needed to tell it apart.)
+FSMONITOR = 'fsmonitor--daemon'
+
+
+def full_command(pid, run=subprocess.run):
+    """the process's whole command line ('' where it cannot be read)"""
+    try:
+        return run(['ps', '-o', 'command=', '-p', str(pid)], capture_output=True, text=True).stdout.strip()
+    except Exception:
+        return ''
+
+
+def find(wt, lsof_text, skip=(), is_alive=alive, vm_idle=False, args_of=full_command):
     """[(pid, command)] of the live processes, not in skip, with a path inside wt in the lsof field text.
-    vm_idle: no container runs, so a virtual machine's handles (VM_COMMANDS) are not work. An idle `sleep` or `tail` (IDLE_COMMANDS) is not work."""
+    vm_idle: no container runs, so a virtual machine's handles (VM_COMMANDS) are not work. An idle `sleep` or `tail` (IDLE_COMMANDS) is not work.
+    A git fsmonitor daemon (FSMONITOR in its command line) is a cache, not work."""
     pid, cmds, order = None, {}, []
     for line in lsof_text.splitlines():
         if not line: continue
@@ -61,7 +76,8 @@ def find(wt, lsof_text, skip=(), is_alive=alive, vm_idle=False):
         elif tag == 'n' and pid and inside(wt, val) and pid not in order:
             order.append(pid)
     return [(p, cmds.get(p, '')) for p in order if p not in skip and p.isdigit() and is_alive(p)
-            and not (vm_idle and cmds.get(p, '').startswith(VM_COMMANDS)) and cmds.get(p, '') not in IDLE_COMMANDS]
+            and not (vm_idle and cmds.get(p, '').startswith(VM_COMMANDS)) and cmds.get(p, '') not in IDLE_COMMANDS
+            and FSMONITOR not in args_of(p)]
 
 
 if __name__ == '__main__':
@@ -69,4 +85,4 @@ if __name__ == '__main__':
     # is 999999; the third word says whether a container runs: none = no, anything else or absent = yes)
     t = open(sys.argv[2]).read()
     idle = len(sys.argv) > 3 and sys.argv[3] == 'none'
-    for p, c in find(sys.argv[1], t, is_alive=lambda x: x != '999999', vm_idle=idle): print(p, c)
+    for p, c in find(sys.argv[1], t, is_alive=lambda x: x != '999999', vm_idle=idle, args_of=lambda p: ''): print(p, c)
