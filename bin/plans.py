@@ -806,17 +806,35 @@ OWN_KINDS = tuple(_pj('OWN_KINDS') or ('server', 'worktree', 'path', 'pid'))
 OWN_LABELS = {'server': '<port>', 'worktree': '<name>', 'path': '<path>', 'pid': '<pid>', **(_pj('OWN_LABELS') or {})}
 
 
+def owns_match(refs, kind, name):
+    """(2026-12-20, the person: a pass or agent creates Halo jobs and worktrees by itself, so a step owns a PATTERN once) does any
+    ref in refs own <kind>:<name>? A ref holds the name exactly, or shell-style wildcards (* and ?, fnmatch) that match it"""
+    import fnmatch
+    for r in refs:
+        k, _, x = r.partition(':')
+        if k != kind or not x: continue
+        if x == name or (any(c in x for c in '*?') and fnmatch.fnmatchcase(name, x)): return True
+    return False
+
+
 def owned_live(r):
     """is a resource a step owns still there? r is <kind>:<what>: server:<port> (a process listens there), worktree:<name>
-    (<root>/.worktrees/<name>), path:<path> (exists here), pid:<pid>; the project file answers for its own kinds"""
-    import subprocess
+    (<root>/.worktrees/<name>), path:<path> (exists here), pid:<pid>; the project file answers for its own kinds.
+    (2026-12-20) A <what> with wildcards is live when any name matches: a worktree pattern when a folder in .worktrees does;
+    any other kind with a pattern is not live (no such thing can be asked by pattern)"""
+    import fnmatch, subprocess
     k, _, w = r.partition(':')
-    if k == 'server':
+    wild = any(c in w for c in '*?')
+    if k == 'server' and not wild:
         return bool(subprocess.run(['lsof', '-nP', f'-iTCP:{w}', '-sTCP:LISTEN', '-t'], capture_output=True, text=True).stdout.strip())
     pl = _pj('owned_live')
     if pl:
         got = pl(sys.modules[__name__], k, w)
         if got is not None: return got
+    if wild:
+        if k != 'worktree': return False
+        wd = os.path.join(os.path.dirname(WB), '.worktrees')
+        return any(fnmatch.fnmatchcase(f, w) for f in (os.listdir(wd) if os.path.isdir(wd) else []))
     if k == 'worktree':
         return os.path.isdir(os.path.join(os.path.dirname(WB), '.worktrees', w))
     if k == 'path':
@@ -1548,6 +1566,10 @@ def main(a):
             return k == 'pid' and not w.isdigit()
         bad = [x for x in rs if _bad_ref(x)]
         if not rs or bad: die('owns takes <kind>:<what> ..., kind one of ' + ', '.join(OWN_KINDS) + (f'; not {bad}' if bad else ''))
+        # (2026-12-20: <what> may be a pattern, worktree:cb-* or halo:friends-*-ks10*; a pattern of wildcards alone would own everything of its kind)
+        for x in rs:
+            if any(c in x.partition(':')[2] for c in '*?') and not x.partition(':')[2].strip('*?'):
+                die(f'owns: a pattern must name something besides wildcards ({x})')
         s = step(L, a[1]); s['owns'] = sorted(set((s.get('owns') or []) + rs))
     elif cmd == 'release':
         # (a resource handed on, kept on purpose with its reason, or already gone)
