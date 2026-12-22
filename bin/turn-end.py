@@ -50,6 +50,20 @@ def plans():
     return p
 
 
+# (SESSIONS SIDE BY SIDE, 2026-12-21: every check here reads only the plans THIS session owns (plans.py session/own); the hook's
+#  session_id names it, else the app's host session id in the environment. A ledger that cannot be read counts as nobody's)
+SID = None
+
+
+def mine_files():
+    out = []
+    for lp in glob.glob(f'{LEDGERS}/*.json'):
+        try: L = json.load(open(lp))
+        except (OSError, ValueError): continue
+        if plans().mine(L, SID): out.append(lp)
+    return out
+
+
 def sh(cmd):
     try: return subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=8).stdout
     except Exception: return ''
@@ -285,7 +299,7 @@ def ledger_view(ps):
     """[{plan, driven, stalled, nolog, idle: [(step, why)], agent: step|None, waits: [problem], noneeds}] for every ACTIVE ledger, plans in
     PRIORITY order, the free machines handed out as they are claimed"""
     Ls = []
-    for lp in glob.glob(f'{LEDGERS}/*.json'):
+    for lp in mine_files():
         try: L = json.load(open(lp))
         except (OSError, ValueError): continue
         if L.get('state') in ACTIVE: Ls.append(L)
@@ -456,7 +470,7 @@ def stale():
             if len(f) < 3: continue
             for n in set(re.findall(r'PLAN-([a-z0-9][a-z0-9-]*)', f[2])):
                 if int(f[0]) > commits.get(n, (0, ''))[0]: commits[n] = (int(f[0]), f[1])
-    for lp in sorted(glob.glob(f'{LEDGERS}/*.json')):
+    for lp in sorted(mine_files()):
         try: L = json.load(open(lp))
         except (OSError, ValueError): continue
         n = L.get('plan') or os.path.basename(lp)[:-5]
@@ -490,7 +504,7 @@ def stale():
     #  training run long finished. Cleared by setting the step pending, or by saying the wait again (plans.py wait: wait_ack). A machine the
     #  project calls free is the "free now" line of ledger_view's own)
     try:
-        pl = plans(); Ls = [L for L in pl.all_ledgers() if L.get('state') in ACTIVE]
+        pl = plans(); Ls = [L for L in pl.all_ledgers() if L.get('state') in ACTIVE and pl.mine(L, SID)]
         free = resources(ps)
         for n, st, m in pl.idle_waits(Ls, lambda x: step_live(x, ps)[0] in ('driven', 'nolog', 'stalled')):
             if free.get(m) or (st.get('wait_ack') and st['wait_ack'] >= st.get('at', 0)): continue
@@ -506,7 +520,7 @@ def leftover_problems():
     p = plans()
     snap = p.loop_snapshot()
     refs, seen = [], set()
-    for lp in sorted(glob.glob(f'{LEDGERS}/*.json')):
+    for lp in sorted(mine_files()):
         try: L = json.load(open(lp))
         except (OSError, ValueError): continue
         for s in L.get('steps') or []:
@@ -541,7 +555,7 @@ PROSE_ASK = re.compile(r"put (it|this|that)? ?to the person|ask the person|for t
 
 def next_problems():
     out = []
-    for lp in sorted(glob.glob(f'{LEDGERS}/*.json')):
+    for lp in sorted(mine_files()):
         try: L = json.load(open(lp))
         except (OSError, ValueError): continue
         if L.get('state') not in ACTIVE: continue
@@ -582,7 +596,7 @@ def answered_problems(hook):
                         answered[b['tool_use_id']] = datetime.fromisoformat(str(r.get('timestamp', '')).replace('Z', '+00:00')).timestamp()
                     except ValueError: answered[b['tool_use_id']] = time.time()
     out = []
-    for lp in sorted(glob.glob(f'{LEDGERS}/*.json')):
+    for lp in sorted(mine_files()):
         try: L = json.load(open(lp))
         except (OSError, ValueError): continue
         for s in L.get('steps') or []:
@@ -615,7 +629,7 @@ def asked_stamp(hook):
                     t = time.time()
                 asked.append((t, json.dumps(b.get('input') or {}, ensure_ascii=False)))
     if not asked: return
-    for lp in glob.glob(f'{LEDGERS}/*.json'):
+    for lp in mine_files():
         try: L = json.load(open(lp))
         except (OSError, ValueError): continue
         changed = False
@@ -657,7 +671,7 @@ def ledgers_sig():
     """what the plans say now, as one stamp: every ledger's bytes (a step set, a note, a Next) and every PLAN-*.md's"""
     import hashlib
     h = hashlib.sha1()
-    for f in sorted(glob.glob(f'{LEDGERS}/*.json') + glob.glob(f'{WB}/PLAN-*.md')):
+    for f in sorted(mine_files() + glob.glob(f'{WB}/PLAN-*.md')):
         try: h.update(f.encode() + open(f, 'rb').read())
         except OSError: pass
     return h.hexdigest()
@@ -747,7 +761,7 @@ def swap_problems():
 # dropped is done (the person's own steps included: a plan is complete only when they are).
 def state_problems():
     out = []
-    for lp in sorted(glob.glob(f'{LEDGERS}/*.json')):
+    for lp in sorted(mine_files()):
         try: L = json.load(open(lp))
         except (OSError, ValueError): continue
         n, st, steps = L.get('plan') or os.path.basename(lp)[:-5], L.get('state'), L.get('steps') or []
@@ -766,9 +780,11 @@ def state_problems():
 # step ends or goes quiet, so the harness wakes the session to take the next step. A job started with nohup wakes nobody.
 def wake_problems(view):
     if not any(v['driven'] or v['stalled'] for v in view): return []
-    if re.search(r'plans\.py wake', sh('ps -axo command=')): return []
+    me = plans().session_name(SID)
+    wakes = re.findall(r'plans\.py wake.*', sh('ps -axo command='))
+    if any(((m.group(1) if (m := re.search(r'--session (\S+)', w)) else 'main') == me) for w in wakes): return []
     return ["steps run and no wake is armed, so nothing brings this session back when they end: arm it with Bash "
-            "run_in_background, python3 .workbench/plans.py wake (it returns when a watched step's process ends or its log goes "
+            f"run_in_background, python3 .workbench/plans.py wake{'' if me == 'main' else ' --session ' + me} (it returns when a watched step's process ends or its log goes "
             "quiet, or after 50 min)"]
 
 
@@ -817,6 +833,12 @@ def commit_plans():
 
 
 def main():
+    global SID
+    hook = {}
+    if not any(f in sys.argv for f in ('--stale', '--text', '--line')):
+        try: hook = json.loads(sys.stdin.read() or '{}') if not sys.stdin.isatty() else {}
+        except ValueError: hook = {}
+        SID = hook.get('session_id') or None
     covers, plan = plan_lines()
     view = ledger_view(work_ps())
     run = [r for r in running() if not any(re.search(c, r) for c in covers)]
@@ -828,8 +850,6 @@ def main():
     if '--text' in sys.argv: print(text)
     elif '--line' in sys.argv: print('STATE: ' + one_line(plan, S, view) + ''.join(f' · {x}' for x in LANE_NOTE))
     else:
-        try: hook = json.loads(sys.stdin.read() or '{}') if not sys.stdin.isatty() else {}
-        except ValueError: hook = {}
         asked_stamp(hook)
         cm = commit_plans()
         problems = swap_problems() + track_problems() + state_problems() + stale() + idle_problems(view) + next_problems() + answered_problems(hook) + wake_problems(view) + hygiene_problems()

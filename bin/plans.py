@@ -121,7 +121,13 @@ A ledger: {"plan": "speed", "file": "PLAN-speed.md", "state": "running", "next":
                                                     is set running until it ends; "off" clears it
   python3 plans.py paths <name> <id> <path>[,<path>...] | none   what a step MADE on disk, a path under the root (".workbench/x"),
                                                     or with the project's prefix (PATH_PREFIX) elsewhere. --add appends
-  python3 plans.py wake [--max <min>]               THE LOOP'S WAKE: run with Bash run_in_background, it returns when the work
+  python3 plans.py session <name>                   SESSIONS SIDE BY SIDE (the person 2026-12-21): this session takes a name (kept in
+                                                    sessions.json against the app's host session id, so a context reset keeps it);
+                                                    no name: 'main'. A plan's owner is the session that made it ('main' if none)
+  python3 plans.py sessions                         every session name, its open plans, * on this one
+  python3 plans.py own <name> [<session>]           the plan moves to a session (default this one): only its owner's Stop hook
+                                                    and wake read it
+  python3 plans.py wake [--max <min>] [--session <s>]  THE LOOP'S WAKE (only this session's plans; --session names it in ps for the Stop hook): run with Bash run_in_background, it returns when the work
                                                     changes, so the harness wakes the session to go on: a running step of an
                                                     active plan whose watched process ended, whose log went quiet past its
                                                     quiet minutes, or <max> minutes (default 50) for a fresh look. turn-end.py
@@ -611,6 +617,40 @@ def step_holds(st, m):
                for k in (r.partition(':')[0] for r in st.get('owns') or []))
 
 
+# (SESSIONS SIDE BY SIDE, the person 2026-12-21: "can we accommodate multiple sessions ... so I can multitask?". A plan has an OWNER,
+#  the name of the session that works it (no owner: 'main', so every plan made before this stays the first session's). A session
+#  learns its name from sessions.json in the plans' folder, where `session <name>` records the app's host session id (it survives a
+#  context reset) and the transcript id; PLANS_SESSION overrides; neither: 'main'. The Stop hook and the wake read only the plans
+#  the calling session owns, so one session is never held for another's steps. The machines stay shared: ps sees every job)
+SESSIONS = os.path.join(WB, 'sessions.json')
+
+
+def sessions():
+    try:
+        d = json.load(open(SESSIONS))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError): return {}
+
+
+def session_name(sid=None):
+    """this session's name: PLANS_SESSION, else the entry in sessions.json holding this host session id or transcript id, else 'main'"""
+    n = os.environ.get('PLANS_SESSION')
+    if n: return n
+    host = os.environ.get('CLAUDE_CODE_HOST_SESSION_ID') or ''
+    sid = sid or os.environ.get('CLAUDE_CODE_SESSION_ID') or ''
+    for name, e in sessions().items():
+        if isinstance(e, dict) and ((host and e.get('host') == host) or (sid and e.get('session') == sid)): return name
+    return 'main'
+
+
+def owner_of(L):
+    return L.get('owner') or 'main'
+
+
+def mine(L, sid=None):
+    return owner_of(L) == session_name(sid)
+
+
 def all_ledgers():
     out = []
     for lp in sorted(glob.glob(os.path.join(LEDGERS, '*.json'))):
@@ -691,6 +731,7 @@ def wake(a):
     """returns (prints why) when a watched running step of a running or confirmed plan ended or went quiet, or after --max minutes"""
     import subprocess
     mx = float(a[a.index('--max') + 1]) * 60 if '--max' in a else 50 * 60
+    if '--session' in a: os.environ['PLANS_SESSION'] = a[a.index('--session') + 1]   # (the Stop hook knows a session's wake by it)
     t0 = time.time()
     me = os.path.abspath(__file__); born = os.path.getmtime(me)
     def watched():
@@ -700,7 +741,7 @@ def wake(a):
         for lp in glob.glob(os.path.join(LEDGERS, '*.json')):
             try: L = json.load(open(lp))
             except (OSError, ValueError): continue
-            if L.get('state') not in ('running', 'confirmed'): continue
+            if L.get('state') not in ('running', 'confirmed') or not mine(L): continue
             for st in L.get('steps') or []:
                 if st.get('status') != 'running' or not (st.get('watch') or st.get('agent')): continue
                 key = f"{L['plan']} {st['id']}"
@@ -1108,7 +1149,7 @@ def agent_state(st, quiet=20):
     return 'running', ''
 
 
-READ_ONLY = ('wake', 'rules', 'show', 'md', 'export', 'running', 'inuse', 'log-tail') + tuple(_pj('READ_ONLY_COMMANDS') or ())
+READ_ONLY = ('wake', 'sessions', 'rules', 'show', 'md', 'export', 'running', 'inuse', 'log-tail') + tuple(_pj('READ_ONLY_COMMANDS') or ())
 
 
 def lock():
@@ -1272,6 +1313,25 @@ def main(a):
     if a and a[0] in (_pj('COMMANDS') or {}):
         # (a command the project file adds, e.g. a registry of the servers up: it is given this module and its arguments)
         _pj('COMMANDS')[a[0]](sys.modules[__name__], a[1:]); return
+    if a and a[0] == 'session':
+        # (this session takes a name: recorded against the app's host session id and the transcript id, so a context reset keeps it)
+        if len(a) < 2 or not re.fullmatch(r'[a-z][a-z0-9-]{0,23}', a[1]): die('session <name>: lower-case letters, digits and -, up to 24')
+        host, sid = os.environ.get('CLAUDE_CODE_HOST_SESSION_ID') or '', os.environ.get('CLAUDE_CODE_SESSION_ID') or ''
+        if not (host or sid): die('session: no CLAUDE_CODE_HOST_SESSION_ID or CLAUDE_CODE_SESSION_ID here: run it from the session itself')
+        d = sessions(); was = d.get(a[1]) or {}
+        for k in [k for k, e in d.items() if k != a[1] and isinstance(e, dict) and host and e.get('host') == host]: del d[k]
+        d[a[1]] = {'host': host, 'session': sid, 'at': time.time()}
+        tmp = f'{SESSIONS}.{os.getpid()}.tmp'; json.dump(d, open(tmp, 'w'), indent=1); os.replace(tmp, SESSIONS)
+        took = was.get('host') and was.get('host') != host
+        print(f"this session is '{a[1]}'" + (f" (taken over from host session {was['host']})" if took else '')
+              + f"; it owns {sum(1 for L in all_ledgers() if owner_of(L) == a[1])} open plan(s)"); return
+    if a and a[0] == 'sessions':
+        me = session_name(); d = sessions(); names = sorted(set(d) | {owner_of(L) for L in all_ledgers()} | {'main'})
+        for n in names:
+            own = [L['plan'] for L in all_ledgers() if owner_of(L) == n]
+            print(f"{'*' if n == me else ' '} {n:<12} {len(own)} open plan(s){': ' + ', '.join(own) if own else ''}"
+                  + (f"  (last start {time.strftime('%m-%d %H:%M', time.localtime(d[n]['at']))})" if isinstance(d.get(n), dict) and d[n].get('at') else ''))
+        return
     if a and a[0] == 'adopt':
         src = os.path.join(WB, os.path.basename(a[1]))
         if os.path.islink(src) or not os.path.isfile(src): die(f'{src} is not a plan file of its own (a link is adopted already)')
@@ -1292,6 +1352,11 @@ def main(a):
             json.dump(L, open(path(L['plan']), 'w'), indent=1, ensure_ascii=False)
         export(); print('\n'.join(given) or 'every plan has its number'); return
     if a and cmd != 'new': a = [named(a[0])] + a[1:]
+    if cmd == 'own':
+        # (a plan moves to a session: its Stop hook and wake then follow it, and no other session's do)
+        L = load(a[0]); to = a[1] if len(a) > 1 else session_name()
+        if not re.fullmatch(r'[a-z][a-z0-9-]{0,23}', to): die('own <plan> [<session name>]')
+        was = owner_of(L); L['owner'] = to; save(L); print(f"{L['plan']}: owned by '{to}' (was '{was}')"); return
     if cmd == 'export': export(); print(OUT); return
     if cmd == 'md': sys.stdout.write(gen_md(load(a[0]))); return
     if cmd == 'migrate':
@@ -1330,7 +1395,7 @@ def main(a):
         if not o.get('repos'): die('new needs --repos "<repo ...>": the repositories the plan changes (plan-check.sh reads them; the loop refuses a plan with none)')
         st = a[1] if len(a) > 1 else 'draft'
         if st != 'draft': die('a new plan is a draft: confirm it with plans.py confirm <name> "<the person\'s words>" once they have (that also checks it is ready for the loop)')
-        save({'plan': a[0], 'file': f'PLAN-{a[0]}.md', 'state': st, 'title': a[2] if len(a) > 2 else f'PLAN-{a[0]}',
+        save({'plan': a[0], 'owner': session_name(), 'file': f'PLAN-{a[0]}.md', 'state': st, 'title': a[2] if len(a) > 2 else f'PLAN-{a[0]}',
               'body': set_line('', 'Repos', o['repos']), 'log': [], 'next': '', 'steps': []}); return
     if cmd == 'confirm':
         o, a = opts(a, {'known-untracked', 'known-changed'})
