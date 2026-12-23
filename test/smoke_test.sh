@@ -41,6 +41,19 @@ refuse 'state running on a draft' P state demo running
 check 'confirm (plan-check.sh passes)' P confirm demo 'Yes, go.'
 has 'the Confirmed line' '^Confirmed: [0-9-]+ "Yes, go\."' cat "$PLANS_DIR/PLAN-demo.md"
 check 'state running' P state demo running
+# (a plan whose work is not in a repository says so, Repos: none: confirmed and run like any other; a name that is no repository, none
+#  beside another name, and a plan with no Repos line at all are still refused)
+check 'new, a plan with no code' P new videos draft 'No code' --repos none
+refuse 'a plan with no code is not running before it is confirmed' P state videos running
+check 'confirm a plan with Repos: none' P confirm videos 'Confirm and start'
+has 'it is confirmed with the words' '^Confirmed: [0-9-]+ "Confirm and start"' cat "$PLANS_DIR/PLAN-videos.md"
+check 'and it runs' P state videos running
+check 'shelved again' P state videos shelved 'only a check'
+P new typo draft 'A typo' --repos Dmeo > /dev/null; refuse 'confirm with a repository that is not there' P confirm typo 'Yes'
+P new both draft 'Both' --repos 'none Demo' > /dev/null; refuse 'confirm with none beside a repository' P confirm both 'Yes'
+printf '# A plan\n\nConfirmed: 2026-01-01 "Yes"\n' > "$PLANS_DIR/PLAN-bare.md"
+refuse 'plan-check with no Repos line' bash "$T/bin/plan-check.sh" bare
+rm -f "$PLANS_DIR/PLAN-bare.md" "$PLANS_DIR"/PLAN-{typo,both,videos}.md "$PLANS_DIR"/plans/{typo,both,videos}.json
 check 'needs' P needs demo S1 person
 check 'wait' P wait demo S2 demo:S1 'it builds on S1' --next 'S1: write the first thing'
 has 'show' 'S2 +waiting .*waits on demo:S1' P show demo

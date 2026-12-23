@@ -7,6 +7,7 @@
 #     that is not on its "Known untracked:" line, or a tracked file changed that is not on its "Known changed:" line (work is
 #     made in worktrees; main only receives merges; a known entry is a file the person keeps as it is, a patch they hold for one);
 #   - a main checkout is mid-merge;
+#   ("Repos: none" says the plan's work is in no repository: only its Confirmed line is asked for)
 #   - a worktree under <root>/.worktrees is left over: no branch work/<its name>, or nothing ahead of main and not in progress
 #     (wt.sh list names the open ones);
 #   - the handoff (.claude/HANDOFF.md, else .workbench/HANDOFF.md) is older than the newest landing on a named repository.
@@ -18,7 +19,8 @@ name="${1:-}"; [ -n "$name" ] || { echo "plan-check.sh <plan name>   (reads .wor
 P="$HERE/PLAN-$name.md"; [ -f "$P" ] || { echo "no plan: $P" >&2; exit 2; }
 bad=()
 grep -qE '^Confirmed: .*"[^"]+"' "$P" || bad+=("the plan is not confirmed: no 'Confirmed: <date> \"<the person's words>\"' line")
-repos="$(sed -nE 's/^Repos: *//p' "$P" | head -1)"; [ -n "$repos" ] || bad+=("the plan names no repository (a 'Repos:' line)")
+repos="$(sed -nE 's/^Repos: *//p' "$P" | head -1)"; [ -n "$repos" ] || bad+=("the plan names no repository (a 'Repos:' line; 'Repos: none' for a plan with no code)")
+[ "$repos" = none ] && repos=""   # (work that is in no repository, videos or research: nothing to find clean)
 known="$(sed -nE 's/^Known untracked: *//p' "$P" | head -1)"; [ "$known" = none ] && known=""
 kchg="$(sed -nE 's/^Known changed: *//p' "$P" | head -1)"; [ "$kchg" = none ] && kchg=""
 # (tracked changes not on the Known changed line, one "  <status line>" each; a function, because bash 3.2 misreads a case

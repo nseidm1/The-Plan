@@ -31,7 +31,8 @@ which writes, at the top of the plan, `Confirmed: <date> "<the person's words>"`
 **A confirmed plan is ready for the loop, always (the person, 2026-12-13: "a created plan should assuredly be ready for the
 loop").** `plans.py new <name> --repos "<repo ...>"` makes a draft that already names its repositories; `confirm` refuses, and
 undoes itself, while `plan-check.sh` finds anything to put right, and prints it; `plans.py state <name> confirmed|running` refuses
-the same way, and refuses a draft outright. So no plan reads confirmed or running that the loop would refuse at its first step.
+the same way, and refuses a draft outright. A plan whose work is in no repository (videos, research) says `--repos none`: only its
+`Confirmed:` line is then asked for. So no plan reads confirmed or running that the loop would refuse at its first step.
 What the person keeps as it is in a main checkout (a patch they hold, a file someone else is working on) goes on the plan's
 `Known changed:` / `Known untracked:` lines, through `confirm`'s options, with the person's say-so: never cleaned up to pass.
 (Found on a plan written and set running by hand: it had no Repos line and its repository's main checkout was not clean, so

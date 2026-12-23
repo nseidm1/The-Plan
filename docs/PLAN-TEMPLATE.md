@@ -1,7 +1,7 @@
 # <Name>: <one line on what it is> (<repository>)
 
 Confirmed: <date> "<the person's words>" (written only once the person says it is ready: .workbench/PLAN.md, phase 2)
-Repos: <repository folder beside the plans folder, one or more, space separated>
+Repos: <repository folder beside the plans folder, one or more, space separated; or none, for work in no repository>
 Known untracked: <paths in a repository's main checkout that may be untracked, space separated; or none>
 
 ## Goal

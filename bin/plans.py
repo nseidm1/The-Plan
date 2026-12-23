@@ -20,7 +20,8 @@ A ledger: {"plan": "speed", "file": "PLAN-speed.md", "state": "running", "next":
   next after the highest any ledger holds, never reused or changed; wherever a command takes <name> its number serves too
   ("plans.py show 1"). python3 plans.py number gives one to each ledger without, oldest first
   python3 plans.py show <name>                      one plan's steps
-  python3 plans.py new <name> [draft] ["<title>"] --repos "<repo ...>"   a new plan, no steps yet, its Repos line written (its
+  python3 plans.py new <name> [draft] ["<title>"] --repos "<repo ...>"   a new plan, no steps yet, its Repos line written (none:
+                                                    its work is in no repository; its
                                                     words: edit the generated .md, then absorb). Always a draft: a plan becomes
                                                     confirmed only through confirm, so it is ready for the loop the moment it is
   python3 plans.py confirm <name> "<the person's words>" [--known-untracked "<p ...>"] [--known-changed "<p ...>"]
@@ -1392,7 +1393,7 @@ def main(a):
         o, a = opts(a, {'repos'})
         if os.path.exists(path(a[0])): die(f'{a[0]} has a ledger already')
         if a[0].isdigit(): die('a plan name is not only digits: digits name a plan by its number')
-        if not o.get('repos'): die('new needs --repos "<repo ...>": the repositories the plan changes (plan-check.sh reads them; the loop refuses a plan with none)')
+        if not o.get('repos'): die('new needs --repos "<repo ...>": the repositories the plan changes (plan-check.sh reads them; the loop refuses a plan with no Repos line), or none when its work is in no repository')
         st = a[1] if len(a) > 1 else 'draft'
         if st != 'draft': die('a new plan is a draft: confirm it with plans.py confirm <name> "<the person\'s words>" once they have (that also checks it is ready for the loop)')
         save({'plan': a[0], 'owner': session_name(), 'file': f'PLAN-{a[0]}.md', 'state': st, 'title': a[2] if len(a) > 2 else f'PLAN-{a[0]}',
@@ -1401,7 +1402,7 @@ def main(a):
         o, a = opts(a, {'known-untracked', 'known-changed'})
         if len(a) < 2 or not a[1].strip(): die('confirm <name> "<the person\'s words>": their words, as they gave them')
         L = load(a[0]); before = (L.get('body', ''), L['state'])
-        if not re.search(r'^Repos: *\S', L.get('body', ''), re.M): die(f'{a[0]} names no repository: add its Repos line first (the .md, then absorb)')
+        if not re.search(r'^Repos: *\S', L.get('body', ''), re.M): die(f'{a[0]} has no Repos line: add it first, "Repos: none" when its work is in no repository (the .md, then absorb)')
         words = a[1].replace('"', "'")
         b = set_line(L.get('body', ''), 'Confirmed', time.strftime('%Y-%m-%d') + f' "{words}"')
         if 'known-untracked' in o: b = set_line(b, 'Known untracked', o['known-untracked'] or 'none')
